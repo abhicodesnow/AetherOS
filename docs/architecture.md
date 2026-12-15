@@ -44,6 +44,14 @@ The application counter is stored in the WASM instance’s private linear memory
 - [Storage and WebAssembly profile](services.md)
 - [Desktop controls and intent safety](desktop.md)
 
+## Desktop and application state
+
+The [window manager](../servers/compositor/desktop.cpp) keeps a back-to-front list of visible windows and a saved frame for each maximized or snapped app. The top window owns keyboard focus. Pointer input walks the stack in reverse order. Serial console input always selects Terminal. The twelve built-in app interfaces run inside the Ring 3 compositor. They share its address space and have one instance each. The kernel, service processes and WebAssembly runtime retain their existing isolation boundaries.
+
+The [utility apps](../servers/compositor/apps.cpp) keep local session state. Notes transfers a bounded buffer through a mailbox to the runtime, which already owns the filesystem client endpoint. The runtime can only service notebook requests for `/disk/NOTES.TXT`. A release store publishes the pending operation and an acquire load transfers ownership to the reader. This leaves the compositor free to draw while the disk operation runs.
+
+The [system windows](../servers/compositor/system_apps.cpp) read the metrics syscall, snapshot metadata and shared application surface. Actions use the shell command queue. The artwork segment is read-only and mapped only for the compositor. Its zero-filled pixel buffers use demand allocation.
+
 ## Trust boundary
 
 The supported demo machine is x86-64 QEMU q35. The kernel, bootloader and firmware are trusted. Kernel isolation is exercised by the integration tests. DMA-capable drivers are trusted to construct valid descriptors because this build has no IOMMU. Desktop services share a session region and trust one another to respect its ring ownership. The injected import available to interpreted code is narrower than the native runtime's authority.

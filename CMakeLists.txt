@@ -69,6 +69,9 @@ add_executable(user.elf
     servers/disk.cpp
     servers/vfs.cpp
     servers/compositor/fonts.asm
+    servers/compositor/art.asm
+    servers/compositor/apps.cpp
+    servers/compositor/system_apps.cpp
     servers/compositor/desktop.cpp
     servers/compositor/gfx.cpp
     kernel/runtime.cpp)
@@ -104,3 +107,14 @@ add_custom_command(OUTPUT atlas.bin
     COMMAND ./atlas ${sans} ${mono} atlas.bin
     DEPENDS tools/atlas.c ${stb} ${sans} ${mono} VERBATIM)
 set_property(SOURCE servers/compositor/fonts.asm PROPERTY OBJECT_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/atlas.bin)
+
+# Decode trusted desktop artwork on the host. Only the compositor maps this segment.
+find_program(FFMPEG ffmpeg REQUIRED)
+add_custom_command(OUTPUT summit.bgr icons.bgra
+    COMMAND ${FFMPEG} -loglevel error -y -i ${CMAKE_CURRENT_SOURCE_DIR}/assets/summit.png
+        -vf scale=1280:800:flags=lanczos -pix_fmt bgr24 -f rawvideo summit.bgr
+    COMMAND ${FFMPEG} -loglevel error -y -i ${CMAKE_CURRENT_SOURCE_DIR}/assets/icons.svg
+        -pix_fmt bgra -f rawvideo icons.bgra
+    DEPENDS assets/summit.png assets/icons.svg VERBATIM)
+set_property(SOURCE servers/compositor/art.asm PROPERTY OBJECT_DEPENDS
+    "${CMAKE_CURRENT_BINARY_DIR}/summit.bgr;${CMAKE_CURRENT_BINARY_DIR}/icons.bgra")

@@ -12,10 +12,10 @@ The [benchmark notebook](benchmarks/README.md) ties the numbers to a specific re
 
 | Time | Action | What to point out |
 | --- | --- | --- |
-| 0–20 s | Run `ps \| where cpu=0 \| sort pid` and toggle F12 | Each driver has its own address space. The compositor runs on another CPU in the default guest. |
-| 20–40 s | Run `fault disk`, wait for the banner, then `run` | The filesystem endpoint survives the driver restart. A successful read proves the new driver can do work. |
-| 40–60 s | Enter `intent take a snapshot` and confirm | This phrase is handled offline. Show the proposed command before typing `yes`. |
-| 60–90 s | Switch workspaces, click Increment and Rewind | The module changes a value in linear memory. Its native host repaints the Julia set from the restored value. |
-| 90–120 s | Run `snapshot`, `increment` and `crash` | Private process state rolls back while the shell history and external device state stay live. |
+| 0–20 s | Open Applications, write a note and use Calculator | The guest handles keyboard and pointer input. Notes saves through the guest filesystem. |
+| 20–42 s | Open Kernel, Processes, IPC Flow and Drivers | The compositor samples live kernel counters. Each driver has its own address space. |
+| 42–60 s | Filter processes in Terminal, run `fault disk`, then `run` | A successful read proves the replacement driver can do work. |
+| 60–90 s | Confirm a snapshot, increment, open Time Travel and restore a checkpoint | The runtime repaints the Julia set from the restored counter. A crash restores the earlier snapshot. |
+| 90–120 s | Search for memory, confirm an intent, then change the wallpaper | Shell history stays live through rollback. Settings changes the running desktop. |
 
 For the optional model demonstration, start with `AETHER_MODEL=llama3.1:latest make desktop` and enter `intent how much RAM is available right now?`. This requires a running local Ollama instance with the named model. AetherShell checks the returned plan before displaying the confirmation prompt.

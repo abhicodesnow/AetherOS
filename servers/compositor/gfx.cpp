@@ -17,7 +17,7 @@ struct [[gnu::packed]] Glyph {
     int16_t w, h, dx, dy, advance;
 };
 extern "C" const uint8_t fonts[];
-const Glyph* atlas[10][95];
+const Glyph* atlas[12][95];
 
 Color blend(Color a, Color b, int opacity) {
     unsigned t = opacity + 1, s = 256 - t;
@@ -72,6 +72,13 @@ void rounded(Rect r, int radius, Color c, int alpha, Color rim, int border, bool
     const int top = r.y + radius, bottom = r.bottom() - radius - 1;
     for (int y = visible.y; y < visible.bottom(); ++y) {
         int dy = max(top-y, y-bottom);
+        if (dy <= 0 && radius > 0 && !glass && alpha == 255 && r.w > radius*2) {
+            auto* row = surface + y*width;
+            for (int x=visible.x; x<visible.right(); ++x) row[x]=c;
+            if (border && unsigned(r.x)<unsigned(width)) row[r.x]=blend(c,rim,border);
+            if (border && unsigned(r.right()-1)<unsigned(width)) row[r.right()-1]=blend(c,rim,border);
+            continue;
+        }
         for (int x = visible.x; x < visible.right(); ++x) {
             int dx = max(lx-x, x-rx);
             float dist = (dx > 0 && dy > 0 ? __builtin_sqrtf(float(dx*dx + dy*dy)) :
@@ -103,11 +110,82 @@ bool init() {
     return true;
 }
 
-void backdrop() {
+extern "C" const uint8_t summit[];
+extern "C" const Color icons[];
+
+static Color landscape(int x, int y) {
+    auto* src = summit + (y * 1280 + x) * 3;
+    return src[0] | (Color(src[1]) << 8) | (Color(src[2]) << 16);
+}
+
+void preview(Rect r) {
+    for (int y=0; y<r.h; ++y)
+        for (int x=0; x<r.w; ++x)
+            pixel(r.x+x,r.y+y,landscape(x*1280/r.w,y*800/r.h),255);
+}
+
+void bitmap(Rect dest, const uint32_t* data, int stride, int rows) {
+    for (int y=0; y<dest.h; ++y) {
+        const auto* row = data + (y * rows / dest.h) * stride;
+        for (int x=0; x<dest.w; ++x) pixel(dest.x+x, dest.y+y, row[x * stride / dest.w],255);
+    }
+}
+
+void icon(int index, int x, int y, int size) {
+    if (unsigned(index) >= 14) return;
+    const auto* src = icons + index*128*128;
+    const int samples = size < 33 ? 4 : 2;
+    const int step = 128*256/(size*samples);
+    for (int j=0; j<size; ++j) {
+        for (int i=0; i<size; ++i) {
+            unsigned r=0,g=0,b=0,a=0;
+            for (int v=0; v<samples; ++v) {
+                int row = ((j*samples+v)*step+step/2)>>8;
+                for (int u=0; u<samples; ++u) {
+                    auto p = src[row*128+(((i*samples+u)*step+step/2)>>8)];
+                    a += p>>24;
+                    r += (p>>16)&255;
+                    g += (p>>8)&255;
+                    b += p&255;
+                }
+            }
+            unsigned n = samples*samples;
+            if (a) pixel(x+i,y+j, (r/n)<<16 | (g/n)<<8 | b/n, a/n);
+        }
+    }
+}
+
+void glass(Rect r, int radius, Color tint, int opacity) {
+    rounded(r, radius, tint, opacity, 0xffffff, 115, true);
+}
+
+void shadow(Rect r, int radius) {
+    // Skip the opaque interior. Only the penumbra and rounded corners show.
+    int left=r.x+radius, right=r.right()-radius-1;
+    int top=r.y+radius+7, bottom=r.bottom()-radius+6;
+    for (int y=max(0,r.y-11);y<min(height,r.bottom()+25);++y) {
+        int dy=max(0,max(top-y,y-bottom));
+        for (int x=max(0,r.x-18);x<min(width,r.right()+18);++x) {
+            if (x==left && !dy && right>left) x=right;
+            int dx=max(0,max(left-x,x-right));
+            int fade=clamp(radius+18-int(__builtin_sqrtf(float(dx*dx+dy*dy))),0,21);
+            pixel(x,y,0x101628,fade*fade/4);
+        }
+    }
+}
+
+void backdrop(int style) {
     // The limb of an illuminated planet. Layer narrow scattering bands over
     // two broad glows, with an oblique ring and a deterministic star field.
     for (int y = 0; y < height; ++y) {
         for (int x = 0; x < width; ++x) {
+            if (style != 1) {
+                auto rgb = landscape(x*1280/width,y*800/height);
+                if (style == 2) rgb = blend(rgb,0x182756,144);
+                background[y*width+x] = rgb;
+                if (!(x%4) && !(y%4)) reduced[(y/4)*(width/4)+x/4] = rgb;
+                continue;
+            }
             float u = float(x) / width, v = float(y) / height;
             auto seed = noise(y*width+x);
             float d = v - (.145f + .81f*square(u - 1.12f));
@@ -293,9 +371,9 @@ void present() {
         for (int j = 0; j < 20; ++j) {
             int w = j < 14 ? j+1 : (20-j);
             for (int i = 0; i < w; ++i)
-                pixel(r.x+i,r.y+j,(i == 0 || i == w-1 || j == 13) ? 0x020712 : white,255);
+                pixel(r.x+i,r.y+j,(i == 0 || i == w-1 || j == 13) ? 0xffffff : 0x101629,255);
         }
-        for (int i = 0; i < 3; ++i) line(r.x+5+i,r.y+12,r.x+9+i,r.y+20,cyan);
+        for (int i = 0; i < 5; ++i) line(r.x+4+i,r.y+12,r.x+8+i,r.y+20,(i==0||i==4)?0xffffff:0x101629);
     }
     auto* vram = reinterpret_cast<Color*>(abi::display_va);
     if (transitioning) animate(vram);

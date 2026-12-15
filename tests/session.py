@@ -13,21 +13,23 @@ from boot import ROOT, BUILD
 
 
 class Guest:
-    def __init__(self, *options, model=None):
+    def __init__(self, *options, model=None, disk=None, log_name=None):
+        self.mouse = (640, 684)
         self.temp = tempfile.TemporaryDirectory()
         self.socket = Path(self.temp.name) / "monitor"
         name = "iso-only" if "--iso-only" in options else "desktop"
         if model:
             name = "model"
-        self.log = BUILD / (name + ("-bios" if "--bios" in options else "") + ".log")
+        self.log = BUILD / ((log_name or name) + ("-bios" if "--bios" in options else "") + ".log")
         self.log_file = self.log.open("wb")
         env = dict(os.environ)
         env.pop("AETHER_MODEL", None)
         if model:
             env["AETHER_MODEL"] = model
         self.start = time.perf_counter()
+        storage = ["--disk", disk] if disk else ["--disposable"]
         self.proc = subprocess.Popen(
-            [sys.executable, ROOT / "tools/qemu.py", "--monitor", self.socket, "--disposable", *options],
+            [sys.executable, ROOT / "tools/qemu.py", "--monitor", self.socket, *storage, *options],
             stdin=subprocess.PIPE, stdout=self.log_file, stderr=subprocess.STDOUT, env=env, start_new_session=True)
         self.monitor = socket.socket(socket.AF_UNIX)
         self.monitor.settimeout(4)
@@ -93,9 +95,20 @@ class Guest:
             self.hmp(f"sendkey {key} 25")
             time.sleep(.06)
 
-    def click(self, dx, dy):
+    def move(self, x, y):
+        old_x, old_y = self.mouse
+        while (x, y) != (old_x, old_y):
+            dx = min(90, max(-90, x-old_x))
+            dy = min(90, max(-90, y-old_y))
+            self.hmp(f"mouse_move {dx} {dy}")
+            old_x += dx
+            old_y += dy
+            time.sleep(.025)
+        self.mouse = x, y
+
+    def click(self, x, y):
         offset = self.log.stat().st_size
-        self.hmp(f"mouse_move {dx} {dy}")
+        self.move(x, y)
         time.sleep(.13)
         self.hmp("mouse_button 1")
         time.sleep(.13)
@@ -117,30 +130,143 @@ class Guest:
             self.temp.cleanup()
 
 
+def region(screen, x, y, w, h):
+    start = len(screen) - 1280*800*3
+    return b"".join(screen[start+(row*1280+x)*3:start+(row*1280+x+w)*3]
+                    for row in range(y, y+h))
+
+
+def check_apps(disk):
+    guest = Guest(disk=disk, log_name="utilities")
+    try:
+        guest.connect()
+        guest.wait("[open] Notes", guest.click(62, 101))
+        guest.keys("h e l l o spc a e t h e r")
+        guest.wait("[notes] saved")
+        saved = region(guest.screen("note"), 397, 265, 300, 36)
+        guest.keys("meta_l-left")
+        left = region(guest.screen("snapped"), 144, 202, 135, 100)
+        guest.keys("meta_l-right")
+        if left == region(guest.screen("swapped"), 144, 202, 135, 100):
+            raise RuntimeError("Window did not snap to both sides")
+        guest.keys("esc")
+        guest.wait("[open] Calculator", guest.click(62, 205))
+        guest.keys("4 2 shift-8 2 ret")
+        answer = region(guest.screen("calculated"), 560, 218, 240, 57)
+        guest.keys("c 8 4")
+        if answer != region(guest.screen("expected"), 560, 218, 240, 57):
+            raise RuntimeError("Calculator did not display 42 * 2 = 84")
+        guest.keys("c")
+        if answer == region(guest.screen("cleared"), 560, 218, 240, 57):
+            raise RuntimeError("Calculator display did not clear")
+        # Drag, maximize, restore, then close using title-bar buttons.
+        guest.move(605, 162)
+        guest.hmp("mouse_button 1")
+        guest.move(685, 192)
+        guest.hmp("mouse_button 0")
+        guest.click(829, 193)
+        maximized = region(guest.screen("maximized"), 140, 250, 75, 40)
+        guest.click(1215, 64)
+        if maximized == region(guest.screen("restored"), 140, 250, 75, 40):
+            raise RuntimeError("Window failed to maximize and restore")
+        guest.click(863, 193)
+        guest.wait("[open] Sketch", guest.click(62, 309))
+        blank = region(guest.screen("canvas"), 540, 366, 110, 60)
+        guest.move(510, 380)
+        guest.hmp("mouse_button 1")
+        guest.move(680, 412)
+        guest.hmp("mouse_button 0")
+        if blank == region(guest.screen("stroke"), 540, 366, 110, 60):
+            raise RuntimeError("Sketch did not draw a stroke")
+        guest.click(827, 209)
+        if blank != region(guest.screen("undo"), 540, 366, 110, 60):
+            raise RuntimeError("Sketch undo failed")
+        guest.keys("esc")
+        guest.wait("[open] Settings", guest.click(62, 621))
+        light = region(guest.screen("summit"), 960, 302, 150, 130)
+        guest.click(795, 300)
+        if light == region(guest.screen("dusk"), 960, 302, 150, 130):
+            raise RuntimeError("Wallpaper selection failed")
+    finally:
+        guest.close()
+
+    guest = Guest(disk=disk, log_name="persistence")
+    try:
+        guest.connect()
+        guest.click(194, 16)
+        guest.screen("launcher")
+        guest.wait("[open] Notes", guest.click(422, 280))
+        guest.move(240, 660)  # Keep the pointer outside the text comparison.
+        if saved != region(guest.screen("loaded"), 397, 265, 300, 36):
+            raise RuntimeError("Note did not survive a reboot")
+        guest.keys("backspace")
+        if saved == region(guest.screen("edited"), 397, 265, 300, 36):
+            raise RuntimeError("Note display did not update")
+        print("PASS launcher, persistent note, calculator, window controls, painting and wallpaper")
+        guest.keys("esc")
+        check_controls(guest)
+    finally:
+        guest.close()
+
+
+def check_controls(guest):
+    guest.wait("[open] Clock", guest.click(62, 413))
+    guest.click(695, 294)
+    zero = region(guest.screen("stopwatch"), 488, 342, 310, 89)
+    guest.click(585, 478)
+    time.sleep(1.5)
+    if zero == region(guest.screen("counting"), 488, 342, 310, 89):
+        raise RuntimeError("Stopwatch did not advance")
+    guest.click(696, 478)
+    if zero != region(guest.screen("reset"), 488, 342, 310, 89):
+        raise RuntimeError("Stopwatch did not reset")
+
+    guest.keys("esc")
+    guest.wait("[open] Calendar", guest.click(62, 517))
+    before = region(guest.screen("today"), 450, 210, 210, 60)
+    guest.keys("right")
+    if before == region(guest.screen("nextmonth"), 450, 210, 210, 60):
+        raise RuntimeError("Calendar did not advance")
+    guest.click(756, 242)
+    if before != region(guest.screen("thismonth"), 450, 210, 210, 60):
+        raise RuntimeError("Calendar did not return to today")
+
+    guest.keys("esc")
+    guest.wait("[open] Drivers", guest.click(166, 621))
+    offset = guest.click(833, 331)
+    guest.screen("confirm")
+    if b"fault disk" in guest.log.read_bytes()[offset:]:
+        raise RuntimeError("Drivers failed to wait for confirmation")
+    guest.wait("[supervisor] disk restarted", guest.click(833, 331))
+    guest.keys("esc")
+    guest.wait("[open] IPC Flow", guest.click(166, 413))
+    guest.wait("Hello from WebAssembly", guest.click(466, 531))
+    print("PASS stopwatch, calendar, driver fault confirmation and IPC reload")
+
+
 def check():
     guest = Guest()
     try:
         guest.connect()
-        initial = guest.screen("desktop")
+        guest.screen("desktop")
         guest.keys("p s ret")
         guest.wait("compositor")
         guest.wait("[input] PS/2 IRQ acknowledged")
         guest.serial("ps | where name=wasm | count", "1 process")
-        guest.keys("tab")
-        guest.wait("[workspace] runtime")
+        guest.keys("esc")
+        guest.wait("[open] Time Travel", guest.click(166, 517))
         time.sleep(.35)
+
         def pixels(name):
-            screen = guest.screen(name)
-            start = len(screen) - 1280*800*3
-            return b"".join(screen[start+(row*1280+150)*3:start+(row*1280+720)*3]
-                            for row in range(215,490))
+            return region(guest.screen(name), 430, 250, 420, 200)
+
         original = pixels("runtime")
-        guest.wait("Snapshot saved. Counter = 1", guest.click(-98, -138))
-        guest.wait("Runtime counter = 2", guest.click(102, 0))
+        guest.wait("Snapshot saved. Counter = 1", guest.click(411, 565))
+        guest.wait("Runtime counter = 2", guest.click(561, 565))
         time.sleep(.3)
         if pixels("runtime-next") == original:
             raise RuntimeError("Application surface did not change")
-        guest.wait("State restored. Counter = 1", guest.click(102, 0))
+        guest.wait("State restored. Counter = 1", guest.click(711, 565))
         time.sleep(.3)
         if pixels("runtime-restored") != original:
             raise RuntimeError("Application pixels changed after rewind")
@@ -175,12 +301,12 @@ def check():
             if not sample or int(sample[1]) >= 100000:
                 raise RuntimeError(f"Missing or slow restart of {service}")
         guest.keys("f12")
-        hidden = guest.screen("expanded")
-        # HUD off expands the terminal across its old right boundary.
-        offset = len(initial) - 1280 * 800 * 3 + (250*1280 + 830)*3
-        if initial[offset:offset+150] == hidden[offset:offset+150]:
-            raise RuntimeError("F12 did not change the HUD")
-        guest.keys("f12 meta_l-spc")
+        guest.wait("[open] Kernel")
+        monitor = region(guest.screen("kernel"), 540, 270, 260, 150)
+        guest.keys("f12")
+        if monitor == region(guest.screen("hidden"), 540, 270, 260, 150):
+            raise RuntimeError("F12 did not hide Kernel")
+        guest.keys("meta_l-spc")
         guest.screen("palette")
         guest.keys("m e m ret")
         guest.wait("> memory")
@@ -190,6 +316,8 @@ def check():
 
 
 if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as temp:
+        check_apps(Path(temp) / "notes.img")
     check()
     guest = Guest("--iso-only")
     try:

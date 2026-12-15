@@ -4,14 +4,14 @@ AetherOS is an experimental **x86-64 capability microkernel** written in freesta
 
 ![AetherOS in QEMU showing live telemetry, a driver restart and application rollback](docs/media/tour.gif)
 
-[Two-minute QEMU recording](docs/media/aetheros.mp4) · [Architecture](docs/architecture.md) · [Benchmark data](docs/benchmarks/README.md) · [Desktop guide](docs/desktop.md)
+[Desktop screenshot](docs/media/desktop.png) · [Two-minute QEMU recording](docs/media/aetheros.mp4) · [Architecture](docs/architecture.md) · [Benchmark data](docs/benchmarks/README.md) · [Desktop guide](docs/desktop.md)
 
 ## Run the desktop
 
 On x86-64 Ubuntu 24.04 or newer, install the build and emulation tools, then launch from the project root.
 
 ```sh
-sudo apt install binutils ca-certificates clang cmake gcc libc6-dev lld make nasm ninja-build ovmf python3 qemu-system-x86 qemu-system-gui xorriso
+sudo apt install binutils ca-certificates clang cmake gcc libc6-dev lld make nasm ninja-build ffmpeg ovmf python3 qemu-system-x86 qemu-system-gui xorriso
 make desktop
 ```
 
@@ -30,9 +30,22 @@ docker build -t aetheros . && docker run --rm -it --network none aetheros
 
 The initial build fetches checksum-pinned Limine and stb_truetype sources. The default launcher boots a q35 guest with OVMF, two CPUs, 256 MiB of RAM and no network adapter. The first launch copies a FAT32 volume to `state/aether.img`. Use `python3 tools/qemu.py --disposable` for a temporary disk. Docker with `--rm` discards the guest disk on exit. Press **Ctrl+C** in the terminal to stop QEMU.
 
+## Explore the desktop
+
+Click a home screen icon or open **Applications** to see all twelve apps. The dock shows a dot under each open app. Click the active app to minimize it, or click **Desktop** to put all the windows away. **Super + Space** searches apps and shell commands.
+
+| Everyday apps | System apps |
+| --- | --- |
+| **Notes** saves a notebook on the guest disk | **Terminal** runs AetherShell |
+| **Calculator** accepts mouse and keyboard input | **Kernel** graphs CPU load and physical memory |
+| **Sketch** has a color palette, three brush sizes and undo | **Processes** filters live services by CPU |
+| **Clock** shows local time and a stopwatch | **IPC Flow** shows transfers between services |
+| **Calendar** browses months and highlights today | **Time Travel** restores WebAssembly checkpoints |
+| **Settings** changes wallpaper, accent color and shortcuts | **Drivers** tests service recovery with confirmation |
+
 ## Try a recovery
 
-1. Type `ps | where cpu=0 | sort pid` in AetherShell. The pipeline filters structured task records. **F12** toggles the telemetry panel.
+1. Open **Terminal** and type `ps | where cpu=0 | sort pid`. The pipeline filters structured task records. **F12** toggles **Kernel**.
 2. Run `fault disk`. Watch the recovery banner, then type `run` to read and execute the module through the replacement driver.
 3. Enter `intent take a snapshot`. Check the preview, then type `yes`. This phrase works offline. The optional [local model bridge](docs/desktop.md#intents) accepts only a small set of commands.
 4. Press **Tab** and click **Increment**. The runtime draws a new Julia set into shared memory. Click **Rewind** to restore the prior image.
@@ -47,11 +60,11 @@ The initial build fetches checksum-pinned Limine and stb_truetype sources. The d
 | Scheduling | [Per-core priority queues](kernel/sched/scheduler.cpp), timer preemption, isolated ELF mappings and SYSCALL/SYSRET |
 | Communication | [Capability tables](kernel/cap/space.hpp), attenuated grants, revocation, [64-byte register messages](kernel/ipc/endpoint.hpp) and shared rings |
 | Services | [Ring 3 drivers](servers), RamFS, FAT32 and a [bounded WebAssembly interpreter](userspace/wasm/interpreter.cpp) with an explicit console import |
-| Desktop | [Software compositor](servers/compositor), two workspaces, floating telemetry, shared surfaces and [AetherShell](userspace/shell.cpp) |
+| Desktop | [Software compositor](servers/compositor), overlapping and snapped windows, shared surfaces and [AetherShell](userspace/shell.cpp) |
 
 Read [From reset to rollback](docs/architecture.md) for the design tradeoffs, [the syscall ABI](docs/syscalls.md) for the interface, and [verification coverage](docs/verification.md) for the supported scope.
 
-## Measured on QEMU/KVM
+## QEMU/KVM baseline before the desktop redesign
 
 | Workload | Result |
 | --- | ---: |

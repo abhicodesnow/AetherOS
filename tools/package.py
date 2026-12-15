@@ -15,7 +15,7 @@ for folder in ("boot", "docs", "include", "kernel", "servers", "tests", "tools",
     FILES.extend(str(path.relative_to(ROOT)) for path in sorted((ROOT / folder).rglob("*"))
                  if path.is_file() and path.suffix in {
                      ".md", ".svg", ".csv", ".gif", ".mp4", ".c", ".cpp", ".hpp", ".asm",
-                     ".ld", ".py", ".sh", ".conf", ".ttf"})
+                     ".ld", ".py", ".sh", ".conf", ".ttf", ".png"})
 
 
 def package():

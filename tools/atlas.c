@@ -9,11 +9,11 @@ static unsigned char input[1 << 20];
 
 int main(int argc, char** argv) {
     if (argc != 4) return 1;
-    const int sizes[] = {12, 14, 16, 18, 22, 28, 36, 13, 15, 17};
+    const int sizes[] = {12, 14, 16, 18, 22, 28, 36, 13, 15, 17, 54, 72};
     FILE* out = fopen(argv[3], "wb");
     if (!out) return 1;
     for (unsigned i = 0; i < sizeof(sizes)/sizeof(int); ++i) {
-        FILE* f = fopen(argv[i < 7 ? 1 : 2], "rb");
+        FILE* f = fopen(argv[i >= 7 && i <= 9 ? 2 : 1], "rb");
         if (!f || !fread(input, 1, sizeof(input), f) || !feof(f)) return 1;
         fclose(f);
         stbtt_fontinfo font;

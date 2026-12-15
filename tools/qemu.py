@@ -17,6 +17,7 @@ def main():
     parser.add_argument("--desktop", action="store_true")
     parser.add_argument("--iso-only", action="store_true")
     parser.add_argument("--disposable", action="store_true")
+    parser.add_argument("--disk", type=Path, help="use a separate persistent guest image")
     parser.add_argument("--monitor", type=Path)
     parser.add_argument("--debug", action="store_true")
     parser.add_argument("--bios", action="store_true")
@@ -27,7 +28,7 @@ def main():
         accel = os.getenv("AETHER_ACCEL", "tcg")
         cmd = ["qemu-system-x86_64", "-machine", "q35" if args.bios else "q35,sata=off", "-m", "256M",
                "-accel", accel, "-cpu", "host" if accel == "kvm" else "max", "-nic", "none",
-               "-smp", os.getenv("AETHER_CPUS", "2"),
+               "-rtc", "base=localtime", "-smp", os.getenv("AETHER_CPUS", "2"),
                "-no-reboot",
                "-display", "gtk" if args.desktop else "none", "-serial", "stdio",
                "-monitor", f"unix:{args.monitor},server=on,wait=off" if args.monitor else "none"]
@@ -47,7 +48,7 @@ def main():
             threading.Thread(target=intent.serve, args=(path, os.getenv("AETHER_MODEL")),
                              daemon=True).start()
         if not args.iso_only and (not args.test or "storage" in args.image.name):
-            disk = ROOT / "state" / "aether.img"
+            disk = args.disk or ROOT / "state" / "aether.img"
             if args.test or args.disposable:
                 disk = Path(temp) / "test.img"
             disk.parent.mkdir(exist_ok=True)

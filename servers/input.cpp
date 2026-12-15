@@ -34,6 +34,8 @@ unsigned translate(unsigned raw) {
         extended = false;
         if (key == 91 || key == 92) super = down;
         if (down && key == 72) return up_key;
+        if (down && key == 75) return super ? snap_left : left_key;
+        if (down && key == 77) return super ? snap_right : right_key;
         if (down && key == 80) return down_key;
         return 0;
     }
@@ -71,7 +73,7 @@ void input_server() {
         for (unsigned i = 0; i < 64; ++i) {
             auto key = sys::call(Call::input, input);
             if (key < 0) break;
-            sys::bus().events.push({0, 0, uint16_t(key == '\r' ? '\n' : key), 0});
+            sys::bus().events.push({0, 0, uint16_t(serial_mask | (key == '\r' ? '\n' : key)), 0});
         }
         auto irq = sys::call(Call::irq_ack, input);
         static bool reported;

@@ -2,12 +2,44 @@
 
 Run `make desktop` to open the graphical console in QEMU with GTK. The guest requests a 1280 by 800, 32-bit RGB framebuffer. The compositor also accepts 960 by 640 through 1440 by 900. Use `make run` to send commands over COM1 in a terminal. Press Enter after a command. Serial input is echoed as a complete line.
 
+![AetherOS home screen with twelve shortcuts and a centered dock](media/desktop.png)
+
+## Open and arrange apps
+
+Single-click an icon to open its window. **Applications** and the multicolor grid on the dock show every app. Start typing in the launcher to narrow the results. Select with the arrow keys and Enter. An unmatched request opens a preview in Terminal through the intent bridge.
+
+Drag a title bar to move a window. Use the three buttons on its right to minimize, maximize or restore, and close. Drag to the top edge to maximize. At 1280 pixels wide or above, drag to either side to tile two windows. The active app is named on the menu bar. Click **Desktop** to minimize all windows. Click a dock icon to bring a window back. A dot marks each open app.
+
 | Input | Effect |
 | --- | --- |
-| Tab | Slide between the shell and the runtime application, or click either workspace tab |
-| F12 | Toggle the telemetry panel |
-| Super + Space | Search commands by subsequence, navigate with the arrow keys, press Enter or Escape |
-| Up | Recall the last line |
+| Super + Space | Open search. The menu bar magnifier works if the host intercepts this shortcut |
+| Super + Left or Right | Snap the active window to that side. Repeat to restore |
+| Escape | Dismiss the launcher or minimize the active window |
+| F12 | Show or hide Kernel |
+| Tab | Switch between Time Travel and Terminal |
+| Up in Terminal | Recall the last line |
+| Typing on an empty desktop | Open Terminal and start a command |
+
+## Everyday apps
+
+- **Notes** keeps one plain-text notebook of up to 2,047 ASCII characters. Click to position the caret or use Left and Right. Wait for **Saved** or click **Save** before quitting. The combined disk and ISO launch stores the note at `/disk/NOTES.TXT` in the guest. An ISO-only boot shows **Temporary note** and keeps edits in memory.
+- **Calculator** supports arithmetic, decimals, sign changes and percentages. Enter evaluates the expression. C clears the display.
+- **Sketch** offers nine colors including white for erasing. Click the brush size to cycle through Fine, Medium and Bold. Undo reverses the last stroke or Clear.
+- **Clock** uses the guest's local boot time and elapsed timer ticks. Its stopwatch continues while minimized. **Calendar** opens from the date in the menu bar. Use the arrows to browse months or click Today to return.
+- **Settings** offers Summit, Orbit and Dusk backgrounds, six accents and a switch for desktop shortcuts. Settings, drawings and window positions last for the session. Closing an app releases its window and leaves its in-memory contents available until reboot.
+
+## System apps
+
+![Terminal and Kernel tiled side by side after a disk driver restart](media/kernel.png)
+
+Open **Kernel** for per-core load, physical memory, uptime and copy-on-write counts. When snapped or maximized at the default resolution, it also shows service, message and restart totals. Its buttons open **Processes** and **IPC Flow**. Click **All cores** to cycle through individual cores. In IPC Flow, **Reload demo** requests a fresh module read. **Drivers** lists service availability and requires a second click to run a controlled fault. A notification reports recovery time.
+
+**Time Travel** shows a Julia set painted by the WebAssembly runtime. Select Snapshot, Increment and Rewind to watch its state change and return. These controls use the same commands as **Terminal**.
+
+## AetherShell
+
+| Command | Effect |
+| --- | --- |
 | `ps \| where cpu=0 \| sort pid` | Filter typed process records and sort by process ID |
 | `ps \| where name=wasm \| count` | Count the WebAssembly service |
 | `status`, `memory` | Query kernel telemetry |
@@ -20,8 +52,6 @@ Run `make desktop` to open the graphical console in QEMU with GTK. The guest req
 | `fault input`, `fault serial`, `fault wasm` | Inject an instruction fetch fault into a sleeping service. The runtime prefers a saved checkpoint when available |
 | `bench frames` | Record full redraw and dirty-rectangle timings to the serial log |
 | `clear`, `help` | Clear the terminal or display commands |
-
-Drag the telemetry header to float the panel above the active workspace. Drop it near the right edge to tile it again. The first workspace runs the command prompt. The second displays an interactive Julia set drawn by the runtime service. Its counter selects the parameter for the orbit. Snapshot, Increment and Rewind change the same runtime process from either workspace.
 
 Four snapshots are retained. The timeline numbers them from oldest to newest. Click a checkpoint to rewind. Restoring a checkpoint consumes that checkpoint and discards newer history. The console and shared session state stay live.
 
@@ -37,6 +67,6 @@ The host bridge accepts bounded, framed messages from the VirtIO console. Its ou
 
 The runtime publishes double-buffered 320 by 160 pixel surfaces through shared frames. Its capability allows writing, while the compositor receives a read-only grant and checks the producer sequence when sampling a frame. The WASM module owns the counter and the native C++ runtime paints the fractal from its exported value. A rewind restores WASM linear memory and calls the getter again. The module also demonstrates a capability-gated console import.
 
-The Ring 3 compositor renders into RAM. It caches a blurred wallpaper, panel chrome and font coverage masks, tracks damaged rectangles and only copies those rectangles to the mapped framebuffer. The CPU graph samples scheduler ticks in user mode. The memory grid samples 128 groups of 64 physical frames, with violet marking shared groups. IPC counters reflect successful rendezvous on the disk and filesystem endpoints.
+The Ring 3 compositor renders into RAM. It caches the wallpaper and shortcuts, samples a blurred background for the menu bar and dock, and repaints damaged cursor regions on plain pointer motion. Window and control changes trigger a full composition pass. The CPU graph samples scheduler ticks in user mode. The memory grid samples 128 groups of 64 physical frames, with violet marking shared groups. IPC counters reflect successful rendezvous on the disk and filesystem endpoints.
 
 The atlas builder uses [stb_truetype](https://github.com/nothings/stb) on the host to rasterize trusted project fonts. Space Grotesk and JetBrains Mono are bundled under their respective SIL Open Font Licenses in the assets directory.

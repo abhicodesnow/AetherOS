@@ -1,3 +1,4 @@
+#include <aether/vfs.hpp>
 #include "surface.hpp"
 #include "session.hpp"
 #include "text.hpp"
@@ -52,6 +53,34 @@ void update(bool increment = false) {
 }
 }
 
+// The runtime owns the existing VFS endpoint. The desktop can request only
+// this document. The release/acquire handshake transfers the buffer ownership.
+static void service_note(NoteMailbox& mailbox) {
+    auto op = __atomic_load_n(&mailbox.op, __ATOMIC_ACQUIRE);
+    if (op != load_note && op != save_note) return;
+    auto* bytes = reinterpret_cast<char*>(files_va);
+    NoteOp response = failed;
+    if (op == load_note) {
+        auto n = vfs::request("/disk/NOTES.TXT");
+        if (n < 0) {
+            mailbox.bytes[0] = 0;
+            response = vfs::request("/disk/DEMO.WAS") > 0 ? loaded : temporary;
+        } else if (unsigned(n) < sizeof(mailbox.bytes)) {
+            __builtin_memcpy(mailbox.bytes, bytes, n);
+            mailbox.bytes[n] = 0;
+            response = loaded;
+        }
+    } else {
+        unsigned n = 0;
+        while (n < sizeof(mailbox.bytes) && mailbox.bytes[n]) ++n;
+        if (n < sizeof(mailbox.bytes)) {
+            __builtin_memcpy(bytes, mailbox.bytes, n);
+            if (vfs::request("/disk/NOTES.TXT", true, n) == int(n)) response = saved;
+        }
+    }
+    __atomic_store_n(&mailbox.op, response, __ATOMIC_RELEASE);
+}
+
 void runtime_server() {
     if (!sys::connect()) sys::exit();
     canvas = sys::map_surface(true);
@@ -65,6 +94,7 @@ void runtime_server() {
     update();
     __atomic_store_n(&bus.running, 1, __ATOMIC_RELEASE);
     for (;;) {
+        service_note(bus.note);
         Action action;
         if (!bus.actions.pop(action)) { sys::sleep(2); continue; }
         switch (action) {

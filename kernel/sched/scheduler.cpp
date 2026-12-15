@@ -39,6 +39,7 @@ pci::Device bridge;
 cap::Object bridge_io{Type::device, Word(&bridge), 0};
 uint64_t busy[cpu::max_cores];
 bool service_mode;
+uint64_t boot_epoch;
 unsigned restarts;
 uint64_t last_restart_us;
 uint64_t last_address, last_vector, last_role;
@@ -242,6 +243,7 @@ void syscall(RunQueue& q, Task& t) {
             auto frames = mm::stats();
             Metrics m{};
             m.uptime = cpu::ticks();
+            m.epoch = boot_epoch + m.uptime / 100;
             m.tsc_per_ms = cpu::cycles_per_ms();
             m.restart_us = __atomic_load_n(&last_restart_us, __ATOMIC_RELAXED);
             m.fault_address = __atomic_load_n(&last_address, __ATOMIC_RELAXED);
@@ -530,7 +532,8 @@ void framebuffer(const limine_framebuffer& fb) {
     screen = {uint32_t(fb.width), uint32_t(fb.height), uint32_t(fb.pitch)};
 }
 
-[[noreturn]] void services(bool testing) {
+[[noreturn]] void services(bool testing, uint64_t epoch) {
+    boot_epoch = epoch;
     service_mode = true;
     test_mode = testing;
     block = pci::discover(0x1001);

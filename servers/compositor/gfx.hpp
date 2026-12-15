@@ -16,10 +16,15 @@ struct Rect {
     bool hit(int a, int b) const { return a >= x && b >= y && a < right() && b < bottom(); }
 };
 
-enum Font { tiny, small, body, title, header, large, hero, mono_s, mono, mono_l };
+enum Font { tiny, small, body, title, header, large, hero, mono_s, mono, mono_l, display_l, display_xl };
 extern int width, height;
 bool init();
-void backdrop();
+void backdrop(int style = 0);
+void icon(int index, int x, int y, int size);
+void glass(Rect r, int radius, Color tint, int opacity);
+void shadow(Rect r, int radius);
+void preview(Rect r);
+void bitmap(Rect dest, const uint32_t* data, int stride, int rows);
 void restore(Rect r);
 void flat(Rect r, Color color, int alpha = 255);
 void box(Rect r, int radius, Color color, int alpha = 255, Color rim = 0, int border = 0);

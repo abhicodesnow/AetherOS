@@ -23,37 +23,60 @@ def script():
         for i, c in enumerate(text + "\n"):
             events[round(second*FPS)+i] = ("tty", c)
 
-    command(5, "status")
-    command(9, "ps")
-    command(14, "ps | where cpu=0 | sort pid")
-    command(22, "memory")
-    command(27, "run")
-    command(32, "fault disk")
-    command(37, "run")
-    command(42, "intent take a snapshot")
-    command(48, "yes")
-    command(52, "increment")
-    key(56, "tab")
-    # Click the runtime snapshot, increment and rewind controls.
-    for i, dx in enumerate((-98, 102, 102)):
-        frame = (59 + 4*i) * FPS
-        events[frame] = ("hmp", f"mouse_move {dx} {-138 if not i else 0}")
-        events[frame+4] = ("hmp", "mouse_button 1")
-        events[frame+6] = ("hmp", "mouse_button 0")
+    x, y = 640, 684
+
+    def click(second, target_x, target_y):
+        nonlocal x, y
+        frame = round(second*FPS)
+        # Ease the guest pointer across the screen in PS/2-sized steps.
+        for i in range(8):
+            dx, dy = round((target_x-x)/(8-i)), round((target_y-y)/(8-i))
+            events[frame+i-8] = ("hmp", f"mouse_move {dx} {dy}")
+            x += dx
+            y += dy
+        events[frame] = ("hmp", "mouse_button 1")
+        events[frame+2] = ("hmp", "mouse_button 0")
+
+    click(4, 192, 16)
+    click(7, 423, 280)
+    for i, c in enumerate("aetheros project ideas"):
+        key(8+i*.16, "spc" if c==" " else c)
+    key(14, "esc")
+    click(16, 62, 205)
+    for i, c in enumerate(["4", "2", "shift-8", "2", "ret"]):
+        key(17+i*.38, c)
+    key(21, "esc")
+    click(23, 166, 205)
+    click(27, 167, 308)
+    click(31, 302, 17)
+    click(33, 167, 414)
+    key(36, "esc")
+    click(38, 167, 621)
+    key(41, "esc")
+    command(42, "status")
+    command(46, "ps | where cpu=0 | sort pid")
+    command(52, "fault disk")
+    command(56, "run")
+    command(60, "intent take a snapshot")
+    command(65, "yes")
+    command(68, "increment")
     key(71, "tab")
-    command(73, "crash")
-    key(78, "tab")
-    key(83, "tab")
-    command(85, "status")
-    key(90, "meta_l-spc")
+    for i in range(3):
+        click(74 + 4*i, 483 + i*150, 589)
+    key(85, "tab")
+    command(86, "crash")
+    key(90, "tab")
+    key(94, "tab")
+    key(96, "meta_l-spc")
     for i, c in enumerate("memory"):
-        key(92+i*.25, c)
-    key(96, "ret")
-    key(99, "f12")
-    command(101, "ps | where state=sleep | count")
-    key(108, "f12")
-    command(110, "intent show memory")
-    command(115, "yes")
+        key(97+i*.25, c)
+    key(100, "ret")
+    command(103, "intent show memory")
+    command(108, "yes")
+    click(111, 302, 17)
+    click(113, 62, 621)
+    click(115, 795, 300)
+    key(117, "esc")
     return events
 
 
@@ -61,7 +84,7 @@ def record():
     if not shutil.which("ffmpeg"):
         raise SystemExit("FFmpeg is required for make demo")
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    guest = Guest()
+    guest = Guest(log_name="recording")
     frame = BUILD / "capture.ppm"
     movie = BUILD / "aetheros.mp4"
     try:
@@ -89,7 +112,8 @@ def record():
             encoder.stdin.close()
             if encoder.wait():
                 raise RuntimeError("Video encoding failed")
-        for marker in ("[supervisor] disk restarted", "Snapshot saved. Counter = 2",
+        for marker in ("[notes] saved", "[open] Kernel", "[open] Processes", "[open] Drivers",
+                       "[open] IPC Flow", "[open] Settings", "[supervisor] disk restarted", "Snapshot saved. Counter = 2",
                        "State restored. Counter = 2", "State restored. Counter = 1",
                        "Preview  memory", "frames   "):
             guest.wait(marker, timeout=1)

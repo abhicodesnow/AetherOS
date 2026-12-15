@@ -8,6 +8,7 @@ namespace {
 #define REQUEST [[gnu::used, gnu::section(".requests")]] volatile
 [[gnu::used, gnu::section(".requests_start")]] volatile LIMINE_REQUESTS_START_MARKER
 REQUEST LIMINE_BASE_REVISION(2)
+REQUEST limine_boot_time_request clock_request{LIMINE_BOOT_TIME_REQUEST, 0, nullptr};
 REQUEST limine_mp_request topology{LIMINE_MP_REQUEST, 0, nullptr, 0};
 REQUEST limine_framebuffer_request screen{LIMINE_FRAMEBUFFER_REQUEST, 0, nullptr};
 REQUEST limine_hhdm_request hhdm{LIMINE_HHDM_REQUEST, 0, nullptr};
@@ -103,5 +104,5 @@ extern "C" [[noreturn]] void kernel_main() {
     }
     if (screen.response && screen.response->framebuffer_count)
         sched::framebuffer(*screen.response->framebuffers[0]);
-    sched::services(false);
+    sched::services(false, clock_request.response ? clock_request.response->boot_time : 0);
 }

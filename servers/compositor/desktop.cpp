@@ -1,459 +1,490 @@
+#include "desktop.hpp"
 #include "surface.hpp"
-#include "gfx.hpp"
-#include "session.hpp"
-#include "text.hpp"
 
-namespace {
-using namespace gfx;
-using namespace abi;
-using text::String;
+namespace desk {
+int mx, my, wallpaper;
+bool shortcuts=true, dirty=true, recache=true;
+Color accent=0x305fe1;
 Metrics stats;
-Rect terminal, hud, timeline;
 Surface* canvas;
-bool app_view, floating, dragging;
-int drag_x, drag_y, float_x, float_y;
-Rect tab(int i) { return {width/2-125+i*126,21,122,34}; }
-Line lines[32];
-unsigned written, chars;
-Text command{}, history{};
-bool show_hud = true, palette, blink, full = true, changed;
-bool moved, redraw_hud, redraw_time, redraw_clock, cursor_blink;
-int selected;
-Word banner_until;
-int banner_offset = -90;
-float banner_position = -90.f, banner_speed;
-unsigned flow_frames;
-constexpr const char* commands[] = {"status","ps","memory","run","snapshot","increment","rewind","help"};
-bool match(const char* pattern, const char* name) {
-    while (*name && *pattern) if (*name++ == *pattern) ++pattern;
+Word now, traffic;
+unsigned revision, snapshots, rewinds, samples;
+uint8_t loads[8][64];
+Date today;
+namespace {
+constexpr int bar=36, dock_h=72, title_h=46;
+struct Window {
+    Rect frame, saved;
+    bool open, maximized;
+    int side;
+};
+Window windows[Apps];
+App stack[Apps];
+int visible;
+bool dragging, drawing;
+int grab_x, grab_y;
+unsigned last_buttons;
+enum Overlay { None, Drawer, Search };
+Overlay overlay;
+Text query;
+int length, selection;
+int hover=-1;
+struct Notification {
+    String title, message;
+    App app;
+    Word until;
+};
+constinit Notification toast{};
+
+Rect screen() { return {0,0,width,height}; }
+Rect work_area() { return {6,bar+5,width-12,height-bar-dock_h-28}; }
+Rect inside(Rect r) { return {r.x+1,r.y+title_h,r.w-2,r.h-title_h-1}; }
+Rect shortcut(int i) {
+    int spacing=min(104,(height-140)/6);
+    return {14+(i/6)*104,bar+15+(i%6)*spacing,96,spacing-4};
+}
+constexpr App dock_items[]={Apps,Notes,Sketch,Calculator,Clock,Calendar,Terminal,Kernel,Travel,Settings};
+constexpr App extras[]={Processes,IPC,Drivers};
+constexpr int pins=sizeof(dock_items)/sizeof(App);
+int pin_count() {
+    int n=pins;
+    for (auto a : extras) if (windows[a].open) ++n;
+    return n;
+}
+App pinned(int index) {
+    if (index<pins) return dock_items[index];
+    for (auto a : extras) if (windows[a].open && index-- == pins) return a;
+    return Apps;
+}
+Rect dock() {
+    int w=pin_count()*59+38;
+    return {(width-w)/2,height-dock_h-14,w,dock_h};
+}
+Rect slot(int i) {
+    auto r=dock();
+    return {r.x+10+i*59+(i>0?9:0)+(i>=6?9:0),r.y+4,59,r.h-8};
+}
+Rect message_rect() { return {width-352,bar+12,338,72}; }
+Rect menu_rect() {
+    int h=overlay==Search ? 332 : 440;
+    return {(width-628)/2,(height-h)/2-12,628,h};
+}
+Rect choice(int i) {
+    auto r=menu_rect();
+    if (overlay==Search) return {r.x+18,r.y+74+i*40,592,39};
+    return {r.x+26+(i%4)*145,r.y+83+(i/4)*111,141,103};
+}
+bool match(const char* name) {
+    auto* pattern=query.data;
+    while (*pattern && *name) {
+        auto a=*pattern, b=*name++;
+        if (a>='A' && a<='Z') a+=32;
+        if (b>='A' && b<='Z') b+=32;
+        if (a==b) ++pattern;
+    }
     return !*pattern;
 }
-const char* suggestion(int choice) {
-    for (auto* name : commands)
-        if (match(command.data, name) && choice-- == 0) return name;
-    return nullptr;
-}
-int mouse_x, mouse_y;
-unsigned last_buttons;
-uint8_t loads[8][64];
-unsigned samples;
-uint64_t last_message;
-unsigned revision, snapshot, rewinds;
-constexpr unsigned pad = 24;
-
-void workspace(bool app) {
-    if (app_view != app) transition(terminal, app ? 1 : -1);
-    app_view = app;
-    palette = false;
-    command = {};
-    chars = 0;
-    full = true;
-    sys::print(app ? "[workspace] runtime\n" : "[workspace] terminal\n");
-}
-
-void layout() {
-    int margin = width >= 1200 ? 60 : 30;
-    int top = height >= 740 ? 130 : 96;
-    int split = show_hud && !floating ? min(390, width / 3) + 16 : 0;
-    int area = height - top - 72;
-    terminal = {margin,top,width - margin*2 - split,area-168};
-    timeline = {margin,terminal.bottom()+16,terminal.w,152};
-    hud = floating ? Rect{float_x,float_y,min(390,width/3),area} :
-                     Rect{terminal.right()+16,top,split-16,area};
-}
-
-String time_string(Word ticks) {
-    auto seconds = ticks / 100;
-    return String{}.num(seconds/3600,2).add(':').num(seconds/60%60,2).add(':').num(seconds%60,2);
-}
-
-void chrome() {
-    int x = terminal.x, y = 43;
-    pulse(x, y-4, 36);
-    label(x+47, y+3, "AetherOS", header, white);
-    flat({x+166,y-19,1,28}, white, 44);
-    if (width > 1100) label(x+185, y+1, app_view ? "Workspace 02" : "Workspace 01", body, muted);
-    for (int i = 0; i < 2; ++i) {
-        auto slot = tab(i);
-        bool active = i == int(app_view);
-        box(slot,10,active ? cyan : white,active ? 24 : 8,active ? cyan : white,active ? 83 : 40);
-        auto name = i ? "02  Runtime" : "01  Shell";
-        label(slot.x+(slot.w-measure(name,small))/2,slot.y+22,name,small,active ? cyan : muted);
+constexpr const char* commands[]={"memory","status","ps","run","snapshot","increment","rewind","help"};
+constexpr int command_count=sizeof(commands)/sizeof(*commands);
+int result(int index) {
+    for (int i=0;i<Apps+command_count;++i) {
+        const char* name=i<Apps ? catalog[i].name : commands[i-Apps];
+        if (match(name) && !index--) return i;
     }
-    int end = width - x;
-    dot(end - 218,y-5,8,green,22);
-    dot(end - 218,y-5,3,green);
-    label(end - 204, y, "System online", small, white);
-    flat({end-95,y-17,1,24}, white, 47);
-    right(end, y, time_string(stats.uptime).data, mono, white);
-    flat({x,y+26,width-2*x,1}, white, 40);
-
-    int foot = height - 30;
-    auto key = [&](int px, const char* name, const char* action) {
-        int w = measure(name, mono_s)+17;
-        box({px,foot-16,w,23},6,0x1a2438,225,white,38);
-        label(px+8,foot,name,mono_s,white);
-        label(px+w+9,foot,action,small,muted);
-    };
-    key(x, "F12", show_hud ? "Hide HUD" : "Show HUD");
-    key(x+146, "Super + Space", "Commands");
-    key(x+392, "Tab", "Workspace");
-    right(end,foot,"x86_64   /   UEFI   /   RING 3",mono_s,subtle);
+    return -1;
 }
-
-void draw_terminal() {
-    auto r = terminal;
-    if (app_view) {
-        label(r.x+24,r.y+38,"Runtime surface",title,white);
-        right(r.right()-24,r.y+38,"SHARED MEMORY",mono_s,violet);
-        flat({r.x+1,r.y+58,r.w-2,1},white,27);
-        int h = min((r.w-48)/2,r.h-120);
-        Rect view{r.x+(r.w-h*2)/2,r.y+70,h*2,h};
-        image(*canvas,view);
-        label(r.x+24,r.bottom()-20,"Julia orbit",body,white);
-        right(r.right()-24,r.bottom()-20,String{}.add("State ").num(revision).data,mono,cyan);
+void toggle(Overlay which) {
+    overlay=overlay==which ? None : which;
+    query={};
+    selection=length=0;
+    dirty=true;
+}
+void hide(App app, bool close=false) {
+    for (int i=0;i<visible;++i) {
+        if (stack[i]!=app) continue;
+        --visible;
+        for (int j=i;j<visible;++j) stack[j]=stack[j+1];
+        break;
+    }
+    if (close) windows[app]={};
+    dragging=drawing=false;
+    dirty=true;
+}
+void home() {
+    overlay=None;
+    dragging=drawing=false;
+    visible=0;
+    dirty=true;
+}
+void arrange(Window& w, int side=0) {
+    if (side && width<1280) return;
+    if ((w.maximized && !side) || (side && w.side==side)) {
+        w.frame=w.saved;
+        w.maximized=false;
+        w.side=0;
         return;
     }
-
-    int x = r.x+pad, y = r.y;
-    box({x,y+18,32,32},9,cyan,22,cyan,44);
-    label(x+7,y+40,">_",mono,cyan);
-    label(x+45,y+40,"AetherShell",title,white);
-    int end = r.right()-pad;
-    right(end,y+39,"CAPABILITY SESSION",mono_s,muted);
-    flat({r.x+1,y+67,r.w-2,1},white,27);
-    y += 102;
-    int rows = (r.bottom() - 72 - y)/24 + 1;
-    unsigned n = min(rows, written);
-    for (unsigned i = 0; i < n; ++i) {
-        auto& message = lines[(written-n+i)%32];
-        label(x,y,message.data,mono, message.color,r.w-2*pad);
-        y += 24;
+    if (!w.maximized && !w.side) w.saved=w.frame;
+    auto area=work_area();
+    w.frame=area;
+    if (side) {
+        w.frame.w=(area.w-6)/2;
+        if (side>0) w.frame.x=area.right()-w.frame.w;
     }
-    y = r.bottom()-64;
-    box({x-5,y,r.w-2*int(pad)+10,44},10,0x050b15,191,cyan,68);
-    label(x+9,y+28,">",mono_l,cyan);
-    int cap = (r.w-2*int(pad)-60)/9;
-    auto* tail = command.data + max(0,int(chars)-cap);
-    label(x+30,y+28,tail,mono,white);
-    if (blink) flat({x+31+measure(tail,mono),y+13,2,19},cyan);
-    if (!chars) label(x+40,y+28,"Enter a command",mono,subtle);
+    w.side=side;
+    w.maximized=!side;
 }
-
-void button(Rect r, const char* name, bool active, Color color) {
-    bool hover = r.hit(mouse_x,mouse_y);
-    box(r,8,color,active ? (hover ? 70 : 25) : 8,color,active ? 93 : 23);
-    label(r.x + (r.w-measure(name,small))/2,r.y+21,name,small,active ? color : subtle);
-}
-Rect action_box(int i) {
-    return {timeline.right()-int(pad)-((3-i)*102-8), timeline.y+20,94,32};
-}
-
-void draw_timeline() {
-    auto r = timeline;
-
-    int x = r.x+pad, y = r.y;
-    label(x,y+40,"Time travel",title,white);
-    button(action_box(0), "Snapshot",true,violet);
-    button(action_box(1), "Increment",true,cyan);
-    button(action_box(2), "Rewind",snapshot,violet);
-    int end = r.right()-pad;
-    flat({x,y+85,end-x,2},0x344363);
-    int position = x + (end-x)*snapshot/5;
-    for (int i = 1; i < 40; ++i) {
-        auto dx = x + (end-x)*i/40;
-        flat({dx,y+78,1,i%5 ? 4 : 8},muted,94);
+void choose(int index) {
+    auto i=result(index);
+    overlay=None;
+    if (i>=0 && i<Apps) launch(App(i));
+    else if (i>=Apps || length) {
+        launch(Terminal);
+        if (i>=Apps) submit(commands[i-Apps]);
+        else submit(text::Buffer<128>{}.add("intent ").add(query.data).data);
     }
-    flat({x,y+85,position-x,2},violet);
-    for (unsigned i = 0; i < snapshot; ++i) {
-        int px = x + (end-x)*(i+1)/5;
-        dot(px,y+86,11,violet,48);
-        dot(px,y+86,5,violet);
-        auto when = __atomic_load_n(sys::bus().snapshot_time+i, __ATOMIC_ACQUIRE);
-        label(px-24,y+112,time_string(when).data+3,mono_s,violet);
-    }
-    dot(x,y+86,4,muted);
-    dot(end,y+86,10,cyan,30);
-    dot(end,y+86,4,cyan);
-    label(x,y+132,String{}.add("Counter  ").num(revision).data,body,white);
-    right(end,y+132,snapshot ? "Saved" : rewinds ? "State restored" :
-          "No checkpoints",small,snapshot ? violet : muted);
+    dirty=true;
 }
-
-void draw_hud() {
-    if (!show_hud) return;
-    auto r = hud;
-
-    int x = r.x+pad, y = r.y, end = r.right()-pad, w = end-x;
-    pulse(x,y+34,25);
-    label(x+36,y+40,"Kernel telemetry",title,white);
-    dot(end-42,y+34,3,green);
-    right(end,y+39,"LIVE",tiny,green);
-    flat({r.x+1,y+67,r.w-2,1},white,27);
-    int delta = (r.h-76)/3;
-    y += 103;
-    label(x,y,"CPU usage",body,white);
-    right(end,y,String{}.num(stats.cores).add(" cores").data,mono_s,muted);
-    int cores = min(4, stats.cores);
-    int gap = min(44, (delta-35)/max(cores,1));
-    for (int i=0; i<cores; ++i) {
-        int base = y+17+(i+1)*gap-11;
-        Color color = i % 2 ? violet : cyan;
-        label(x,base,String{}.add("C").num(i).data,mono_s,muted);
-        right(end,base,String{}.num(loads[i][(samples+63)%64]).add('%').data,mono_s,color);
-        int last_x = x+33, last_y = base;
-        for (int j=0; j<64; ++j) {
-            int gx = x+33+j*(w-85)/63;
-            int gy = base - loads[i][(samples+j)%64] * (gap-6) / 100;
-            if (j) {
-                line(last_x,last_y+1,gx,gy+1,color,72);
-                line(last_x,last_y,gx,gy,color);
-            }
-            last_x = gx;
-            last_y = gy;
+void app_icon(int app,int x,int y,int size) {
+    icon(app,x,y,size);
+    if (app==Calendar) {
+        auto day=String{}.num(today.day);
+        center(x+size/2,y+size*84/100,day.data,size>=50?large:tiny,ink);
+    }
+}
+void draw_shortcut(int i) {
+    auto r=shortcut(i);
+    int s=min(58,r.h-26), x=r.x+r.w/2,y=r.y+(r.h-s-23)/2;
+    box({x-s/2+2,y+4,s-4,s-3},13,0x06112b,66);
+    app_icon(i,x-s/2,y,s);
+    auto name=catalog[i].name;
+    for (int offset=-1;offset<=1;offset++)
+        center(x+offset,y+s+19,name,small,0x13233c);
+    center(x,y+s+18,name,small,snow);
+}
+void render_base() {
+    backdrop(wallpaper);
+    if (shortcuts) {
+        for (int x=0;x<260;x+=2)
+            flat({x,bar,2,height-bar},0x0a193c,clamp(96-x*96/260,0,96));
+        for (int i=0;i<Apps;++i) draw_shortcut(i);
+    }
+    cache_panels();
+    recache=false;
+}
+void menubar() {
+    glass({0,0,width,bar},0,0xf7fbff,216);
+    flat({0,bar-1,width,1},snow,115);
+    app_icon(Brand,15,6,24);
+    label(47,24,"AetherOS",body,ink);
+    flat({137,10,1,16},ink,42);
+    if (hover==100 || overlay==Drawer) box({148,4,112,28},7,accent,26);
+    label(158,23,"Applications",small,ink);
+    line(246,16,250,20,ink); line(250,20,254,16,ink);
+    if (hover==101) box({265,4,88,28},7,accent,26);
+    label(277,23,"Desktop",small,ink);
+    if (visible) {
+        flat({358,11,1,14},ink,42);
+        label(378,23,catalog[stack[visible-1]].name,small,accent);
+    }
+    int x=width-260;
+    dot(x,16,7,ink); dot(x,16,5,0xe5effb);
+    for(int k=0;k<2;++k) line(x+5,21+k,x+10,26+k,ink);
+    for (int i=0;i<2;++i) {
+        flat({x+32,13+9*i,18,2},ink);
+        dot(x+37+8*i,14+9*i,3,ink);
+        dot(x+37+8*i,14+9*i,1,snow);
+    }
+    flat({x+68,10,1,16},ink,42);
+    String date;
+    date.add(weekdays[today.weekday]).add(", ").add(months[today.month-1][0])
+        .add(months[today.month-1][1]).add(months[today.month-1][2]).add(' ').num(today.day);
+    label(x+86,23,date.data,small,ink);
+    right(width-20,24,time_string(stats.epoch,false).data,body,ink);
+}
+void draw_dock() {
+    auto r=dock();
+    shadow(r,23);
+    glass(r,23,0xf1f6ff,142);
+    for (int i=0;i<pin_count();++i) {
+        auto app=pinned(i);
+        auto b=slot(i);
+        int x=b.x+29;
+        if (i==1 || i==6) flat({b.x-5,b.y+10,1,44},ink,64);
+        bool active=visible && app==stack[visible-1];
+        if (active) box({b.x+2,b.y,55,61},15,snow,86);
+        bool over=hover==i && !overlay;
+        int size=over?58:50, y=r.y+(over?-5:8);
+        box({x-size/2+2,y+4,size-4,size-3},13,0x172035,55);
+        app_icon(app,x-size/2,y,size);
+        if (app!=Apps && windows[app].open) dot(x,r.y+64,2,active?accent:ink);
+        if (over) {
+            const char* tip=app==Apps?"All applications":catalog[app].name;
+            int w=measure(tip,small)+24;
+            box({x-w/2,r.y-43,w,29},9,dark,242);
+            center(x,r.y-23,tip,small,snow);
         }
     }
-    y += delta;
-    flat({x,y-28,w,1},white,31);
-    label(x,y,"Physical memory",body,white);
-    unsigned used = (stats.total-stats.free)/256;
-    right(end,y,String{}.num(used).add(" MiB").data,mono_s,cyan);
-    int grid = min(15,(delta-53)/4);
-    for (int i=0; i<128; ++i) {
-        int col = i%32;
-        auto data = stats.occupancy[i];
-        int px = x+col*w/32;
-        int color = data & 128 ? violet : data ? cyan : 0x344560;
-        int opacity = data ? min(255,85+(data & 127)*3) : 140;
-        flat({px,y+16+(i/32)*grid,x+(col+1)*w/32-px-2,grid-3},color,opacity);
-    }
-    if (delta >= 147) {
-        int info = y+16+grid*4+16;
-        label(x,info,String{}.num(stats.free/256).add(" MiB free").data,small,muted);
-        right(end,info,String{}.num(stats.faults).add(" COW faults").data,mono_s,violet);
-    }
-    y += delta;
-    flat({x,y-28,w,1},white,31);
-    label(x,y,"IPC flow",body,white);
-    right(end,y,String{}.num(stats.messages).add(" msgs").data,mono_s,muted);
-    int base = y+min(52,delta-63);
-    int span = (w-50)/2;
-    flat({x+25,base,w-50,1},violet,114);
-    if (flow_frames) {
-        int offset = span * (30 - int(flow_frames)) / 30;
-        dot(x+25+offset,base,6,cyan,40);
-        dot(x+25+offset,base,3,cyan);
-        dot(x+25+span+offset,base,6,violet,40);
-        dot(x+25+span+offset,base,3,violet);
-    }
-    constexpr const char* names[] = {"WASM","VFS","Disk"};
-    for (int i = 0; i < 3; ++i) {
-        int px = x+25+span*i;
-        Color c = i ? cyan : violet;
-        dot(px,base,13,0x0d192e);
-        dot(px,base,12,c,55);
-        dot(px,base,5,c);
-        label(px-measure(names[i],mono_s)/2,base+33,names[i],mono_s,muted);
-    }
-    last_message = stats.messages;
 }
-
-void draw_palette() {
-    int x = width/2-230, y = height/2-154;
-    flat({0,0,width,height},0x020612,142);
-    panel({x,y,460,308},true);
-    label(x+24,y+36,"Command palette",title,white);
-    label(x+24,y+72,command.data,mono_l,cyan,405);
-    flat({x+22,y+88,416,1},white,47);
-    for (int i = 0; i < 5; ++i) {
-        auto* name = suggestion(i);
-        if (!name) {
-            if (!i) label(x+24,y+120,"Enter to send as an intent",body,violet);
+void window(App app, bool focus, bool click=false) {
+    auto r=windows[app].frame;
+    if (!click) {
+        shadow(r,15);
+        box(r,15,app==Terminal?dark:paper,255,snow,190);
+        box({r.x+1,r.y+1,r.w-2,title_h-1},14,focus?snow:0xf3f6fc);
+        flat({r.x+1,r.y+25,r.w-2,21},focus?snow:0xf3f6fc);
+        flat({r.x+1,r.y+45,r.w-2,1},edge);
+        app_icon(app,r.x+15,r.y+10,26);
+        label(r.x+50,r.y+29,catalog[app].name,body,focus?ink:dim);
+        for (int i=0;i<3;++i) {
+            int x=r.right()-25-34*i, y=r.y+23;
+            bool over=focus && hover==110+i;
+            box({x-14,y-14,28,28},8,i==0?coral:accent,over?255:0);
+            Color c=over?snow:dim;
+            if (i==0) {
+                line(x-5,y-5,x+5,y+5,c); line(x-5,y+5,x+5,y-5,c);
+            } else if (i==1) {
+                box({x-5,y-5,11,11},2,c,0,c,255);
+                if (windows[app].maximized) flat({x-3,y-2,7,1},c);
+            } else flat({x-5,y+3,11,2},c);
+        }
+    }
+    if (app<Terminal) utility(app,inside(r),click);
+    else system_app(app,inside(r),click);
+}
+void drawer() {
+    Rect r=menu_rect();
+    flat(screen(),0x071332,72);
+    shadow(r,22);
+    box(r,22,0xf4f7fd,251,snow,245);
+    box({r.x+22,r.y+19,r.w-44,44},12,snow,255,edge,255);
+    dot(r.x+45,r.y+39,8,dim); dot(r.x+45,r.y+39,6,snow);
+    line(r.x+51,r.y+45,r.x+56,r.y+50,dim);
+    label(r.x+69,r.y+47,length?query.data:"Find apps, shell commands or ask a question",body,length?ink:dim,500);
+    if (length) flat({r.x+69+min(502,measure(query.data,body)),r.y+30,2,22},accent);
+    int n=overlay==Drawer?Apps:6;
+    for (int i=0;i<n;++i) {
+        int id=result(i);
+        auto b=choice(i);
+        if (id<0) {
+            if (!i) {
+                app_icon(Brand,b.x+10,b.y+5,30);
+                label(b.x+54,b.y+25,"Press Enter to preview this request in Terminal",body,accent);
+            }
             break;
         }
-        if (i == selected) box({x+14,y+99+i*32,432,31},7,cyan,31);
-        label(x+26,y+120+i*32,name,body,i == selected ? cyan : white);
+        bool over=hover==200+i || selection==i;
+        if (over) box(b,13,accent,29);
+        auto name=id<Apps?catalog[id].name:commands[id-Apps];
+        if (overlay==Drawer) {
+            app_icon(id,b.x+b.w/2-30,b.y+7,60);
+            center(b.x+b.w/2,b.y+89,name,body,ink);
+        } else {
+            app_icon(id<Apps?id:Terminal,b.x+12,b.y+6,28);
+            label(b.x+54,b.y+25,name,body,ink);
+            right(b.right()-15,b.y+24,id<Apps?"Application":"Shell command",small,dim);
+        }
     }
-    label(x+24,y+285,"Up / Down to choose     Enter to run     Esc to dismiss",small,muted);
+}
+void draw() {
+    if (recache) render_base();
+    restore_panel(screen());
+    if (hover>=10+Apps && hover<10+2*Apps && shortcuts) {
+        int i=hover-10-Apps;
+        box(shortcut(i),13,snow,40,snow,70);
+        draw_shortcut(i);
+    }
+    for(int i=0;i<visible;++i) {
+        tracking=i==visible-1 && !overlay;
+        if (tracking) control_count=0;
+        window(stack[i],i==visible-1);
+    }
+    tracking=false;
+    menubar();
+    draw_dock();
+    if (overlay) drawer();
+    if (toast.until>now) {
+        auto r=message_rect();
+        shadow(r,15);
+        box(r,15,snow);
+        app_icon(toast.app,r.x+14,r.y+15,42);
+        label(r.x+70,r.y+30,toast.title.data,body,ink,252);
+        label(r.x+70,r.y+52,toast.message.data,small,dim,252);
+    }
+    damage(screen());
+    dirty=false;
 }
 
-void notification() {
-    int x = width/2 - 195;
-    int y = 72;
-    x += (banner_offset-4)/2;
-    box({x,y,390,56},13,0x241626,253,red,174);
-    dot(x+21,y+26,5,red);
-    auto role = Role(stats.restart_role);
-    label(x+38,y+22,role == Role::disk ? "Disk driver recovered" :
-                    role == Role::serial ? "Serial driver recovered" :
-                    role == Role::input ? "Input driver recovered" : "Runtime restarted",body,white);
-    label(x+38,y+42,String{}.add(stats.fault_vector == 14 ? "Page fault at 0x" : "Fault at 0x")
-          .hex(stats.fault_address).add("   /   restart ").num(stats.restart_us).add(" us").data,
-          mono_s,muted,336);
-}
-void draw(bool repaint = false) {
-    if (full) {
-        restore({0,0,width,height});
-        panel(terminal,true);
-        panel(timeline,false);
-        if (show_hud && !floating) panel(hud,false);
-        cache_panels();
+int target() {
+    if (overlay) {
+        for (int i=0; i<(overlay==Drawer?Apps:6); ++i)
+            if (choice(i).hit(mx,my)) return 200+i;
+        return -1;
     }
-    if (full || palette || repaint || floating) {
-        if (!full) restore_panel({0,0,width,height});
-        chrome();
-        draw_terminal();
-        draw_timeline();
-        if (floating && show_hud) panel(hud,false);
-        draw_hud();
-        if (palette) draw_palette();
-        if (banner_offset > -56) notification();
-        damage({0,0,width,height});
-    } else {
-        if (changed) {
-            restore_panel(terminal);
-            draw_terminal();
-            damage(terminal);
-        } else if (cursor_blink) {
-            int cap = (terminal.w-2*int(pad)-60)/9;
-            auto* tail = command.data + max(0,int(chars)-cap);
-            Rect bar{terminal.x+int(pad)+31+measure(tail,mono),terminal.bottom()-51,2,19};
-            if (blink) flat(bar,cyan);
-            else {
-                restore_panel(bar);
-                flat(bar,0x050b15,191);
-            }
-            damage(bar);
-        }
-        if (redraw_time) {
-            restore_panel(timeline);
-            draw_timeline();
-            damage(timeline);
-        }
-        if (show_hud && redraw_hud) {
-            restore_panel(hud);
-            draw_hud();
-            damage(hud);
-        }
-        if (redraw_clock) {
-            Rect clock{width-terminal.x-87,22,87,32};
-            restore(clock);
-            right(width-terminal.x,43,time_string(stats.uptime).data,mono,white);
-            damage(clock);
-            Rect banner{width/2-246,70,492,58};
-            restore(banner);
-
-            if (banner_offset > -56) notification();
-            damage(banner);
-        }
+    if (my<bar) return mx<264 ? 100 : mx<357 ? 101 : -1;
+    for (int i=0;i<pin_count();++i) if (slot(i).hit(mx,my)) return i;
+    for (int i=visible-1;i>=0;--i) {
+        auto r=windows[stack[i]].frame;
+        if (!r.hit(mx,my)) continue;
+        for (int j=0;j<3;++j)
+            if (Rect{r.right()-39-j*34,r.y+9,28,28}.hit(mx,my)) return 110+j;
+        if (i==visible-1)
+            for (int k=0;k<control_count;++k)
+                if (controls[k].hit(mx,my)) return 400+k;
+        return 300+i;
     }
-    if (moved) cursor(mouse_x, mouse_y);
-    moved = changed = full = redraw_clock = redraw_hud = redraw_time = cursor_blink = false;
+    if (shortcuts)
+        for (int i=0;i<Apps;++i) if (shortcut(i).hit(mx,my)) return 10+Apps+i;
+    return -1;
 }
-
-void submit(const char* line) {
-    if (text::equal(line,"clear")) written = 0;
-    else {
-        Text item{};
-        for (int i = 0; line[i] && i < 127; ++i) item.data[i] = line[i];
-        sys::bus().commands.push(item);
+void pointer(Input e) {
+    bool down=e.buttons&1, press=down && !(last_buttons&1);
+    last_buttons=e.buttons;
+    mx=clamp(mx+e.dx,0,width-1);
+    my=clamp(my+e.dy,0,height-1);
+    cursor(mx,my);
+    if (!down) {
+        if (dragging && visible) {
+            auto& win=windows[stack[visible-1]];
+            if (mx<5 || mx>=width-5) arrange(win,mx<5?-1:1);
+            else if (my<=bar) arrange(win);
+            dirty=true;
+        }
+        dragging=drawing=false;
     }
-    changed = true;
-}
-void handle(Input event) {
-    unsigned key = event.key;
-    if (!key) {
-        moved = true;
-        bool hovered = timeline.hit(mouse_x,mouse_y);
-        mouse_x = clamp(mouse_x + event.dx,0,width-1);
-        mouse_y = clamp(mouse_y + event.dy,0,height-1);
-        if (hovered || timeline.hit(mouse_x,mouse_y)) redraw_time = true;
-        bool pressed = (event.buttons & 1) && !(last_buttons & 1);
-        if (!palette && show_hud && pressed && hud.hit(mouse_x,mouse_y) && mouse_y < hud.y+64) {
-            drag_x = mouse_x-hud.x;
-            drag_y = mouse_y-hud.y;
-            dragging = true;
+    if (dragging && visible) {
+        auto& win=windows[stack[visible-1]];
+        if (win.side) {
+            grab_x=grab_x*win.saved.w/win.frame.w;
+            arrange(win,win.side);
         }
-        if (dragging) {
-            float_x = clamp(mouse_x-drag_x,8,width-hud.w-8);
-            float_y = clamp(mouse_y-drag_y,75,height-hud.h-8);
-            dragging = event.buttons & 1;
-            floating = dragging || float_x < width-hud.w-100;
-            layout();
-            full = true;
-        } else if (pressed && !palette && (!show_hud || !hud.hit(mouse_x,mouse_y))) {
-            if (tab(0).hit(mouse_x,mouse_y)) workspace(false);
-            if (tab(1).hit(mouse_x,mouse_y)) workspace(true);
-            for (unsigned i = 0; i < snapshot; ++i) {
-                int px = timeline.x + pad + (timeline.w - 2*pad)*(i+1)/5;
-                if (Rect{px-20,timeline.y+67,40,48}.hit(mouse_x,mouse_y))
-                    submit(String{}.add("rewind ").num(i+1).data);
-            }
-            if (action_box(0).hit(mouse_x,mouse_y)) submit("snapshot");
-            if (action_box(1).hit(mouse_x,mouse_y)) submit("increment");
-            if (action_box(2).hit(mouse_x,mouse_y) && snapshot) submit("rewind");
-        }
-        last_buttons = event.buttons;
+        auto& r=win.frame;
+        r.x=clamp(mx-grab_x,0,width-r.w);
+        r.y=clamp(my-grab_y,bar,height-dock_h-24-r.h);
+        dirty=true;
         return;
     }
-    changed = true;
-    if (key == '\t') { workspace(!app_view); return; }
-    if (app_view && !palette && key < 256 && key != 27) workspace(false);
-    if (key == hud_key) { floating = false; show_hud = !show_hud; full = true; layout(); }
-    else if (key == launcher_key || key == 27) {
-        palette = key == launcher_key && !palette;
-        selected = 0;
-        full = true;
-        command = {};
-        chars = 0;
-    } else if (key == '\n') {
-        if (palette) {
-            auto* name = suggestion(selected);
-            if (name) submit(name);
-            else if (chars) submit(String{}.add("intent ").add(command.data).data);
-        } else submit(command.data);
-        history = command;
-        command = {};
-        chars = 0;
-        if (palette) { palette = false; full = true; }
-    } else if (palette && key == up_key) selected = max(0,selected-1);
-    else if (palette && key == down_key) {
-        if (selected < 4 && suggestion(selected+1)) ++selected;
-    } else if (key == up_key) {
-        command = history;
-        chars = text::length(command.data);
-    } else if (key == 8 || key == 127) {
-        if (chars) command.data[--chars] = 0;
-    } else if (key >= 32 && key < 127 && chars < 120) {
-        command.data[chars++] = key;
-        selected = 0;
+    if (drawing && visible) {
+        sketch_move(inside(windows[Sketch].frame),false);
+        return;
+    }
+    int over=target();
+    if (over!=hover) { dirty=true; hover=over; }
+    if (!press) return;
+    dirty=true;
+    if (toast.until>now && message_rect().hit(mx,my)) { toast.until=0; return; }
+    if (overlay) {
+        if (over>=200 && over<212) {
+            int i=over-200;
+            if (result(i)>=0 || !i) choose(i);
+        } else if (!menu_rect().hit(mx,my)) overlay=None;
+        return;
+    }
+    if (my<bar) {
+        if (mx<264) toggle(Drawer);
+        else if (mx<357) home();
+        else if (mx>=width-274 && mx<width-236) toggle(Search);
+        else if (mx>=width-236 && mx<width-188) launch(Settings);
+        else if (mx>=width-188) launch(Calendar);
+        return;
+    }
+    if (over>=0 && over<pin_count()) {
+        App app=pinned(over);
+        if (app==Apps) toggle(Drawer);
+        else if (visible && stack[visible-1]==app) hide(app);
+        else launch(app);
+        return;
+    }
+    for (int i=visible-1;i>=0;--i) {
+        App app=stack[i];
+        auto& win=windows[app];
+        auto r=win.frame;
+        if (!r.hit(mx,my)) continue;
+        if (over==110) { hide(app,true); return; }
+        if (over==112) { hide(app); return; }
+        if (i!=visible-1) launch(app);
+        if (over==111) arrange(win);
+        else if (my<r.y+title_h) {
+            dragging=!win.maximized;
+            grab_x=mx-r.x;
+            grab_y=my-r.y;
+        } else {
+            window(app,true,true);
+            if (app==Sketch) drawing=sketch_move(inside(r),true);
+        }
+        return;
+    }
+    if (over>=10+Apps && over<10+2*Apps) launch(App(over-10-Apps));
+}
+void handle(Input e) {
+    unsigned key=e.key;
+    if (!key) { pointer(e); return; }
+    dirty=true;
+    if (key&serial_mask) {
+        if (!visible || stack[visible-1]!=Terminal) launch(Terminal);
+        terminal_input(key&127);
+    } else if (key==launcher_key) toggle(Search);
+    else if (key==hud_key) {
+        if (visible && stack[visible-1]==Kernel) hide(Kernel);
+        else launch(Kernel);
+    } else if (key==27) {
+        if (overlay) overlay=None;
+        else if (visible) hide(stack[visible-1]);
+    } else if (overlay) {
+        int n=overlay==Drawer ? 12 : 6;
+        if (key=='\n') { choose(selection); return; }
+        if (key==up_key || key==down_key || key==left_key || key==right_key || key=='\t') {
+            int delta=key==up_key||key==down_key ? (overlay==Drawer?4:1) : 1;
+            if (key==up_key || key==left_key) delta=-delta;
+            int next=(selection+n+delta)%n;
+            selection=result(next)<0?0:next;
+        } else {
+            if ((key==8 || key==127) && length) query.data[--length]=0;
+            else if (key>=32 && key<127 && length<58) query.data[length++]=key;
+            selection=0;
+            overlay=length?Search:Drawer;
+        }
+    } else if (key==snap_left || key==snap_right) {
+        if (visible) arrange(windows[stack[visible-1]],key==snap_left?-1:1);
+    } else if (key=='\t') {
+        bool back=visible && stack[visible-1]==Travel;
+        launch(back?Terminal:Travel);
+        sys::print(back?"[workspace] terminal\n":"[workspace] runtime\n");
+    } else {
+        if (!visible) launch(Terminal);
+        auto app=stack[visible-1];
+        if (app==Terminal) terminal_input(key);
+        else if (app<Terminal) utility_key(app,key);
     }
 }
 
-void refresh() {
+void sample() {
     Metrics next{};
     if (!sys::metrics(next)) return;
-    for (unsigned i = 0; i < next.cores; ++i) {
-        auto ticks = next.ticks[i] - stats.ticks[i];
-        auto active = next.busy[i] - stats.busy[i];
-        loads[i][samples%64] = ticks ? min(100, active*100/ticks) : 0;
+    for (unsigned i=0;i<next.cores;++i) {
+        auto ticks=next.ticks[i]-stats.ticks[i];
+        auto busy=next.busy[i]-stats.busy[i];
+        loads[i][samples%64]=ticks?min(100,busy*100/ticks):0;
     }
     ++samples;
-    redraw_clock = next.uptime/100 != stats.uptime/100;
-    redraw_hud = true;
-    auto previous = revision, depth = snapshot, restores = rewinds;
-    if (next.restarts != stats.restarts && next.restarts) banner_until = sys::now()+300;
-    if (next.messages != last_message && last_message) flow_frames = 30;
-    stats = next;
-    revision = __atomic_load_n(&sys::bus().revision, __ATOMIC_ACQUIRE);
-    snapshot = clamp(__atomic_load_n(&sys::bus().checkpoint_id, __ATOMIC_ACQUIRE), 0, 4);
-    rewinds = __atomic_load_n(&sys::bus().rewinds, __ATOMIC_ACQUIRE);
-    if (app_view && revision != previous) changed = true;
-    redraw_time |= previous != revision || depth != snapshot || restores != rewinds;
+    if (next.restarts!=stats.restarts) {
+        auto role=Role(next.restart_role);
+        notify(role==Role::disk?"Disk driver recovered":role==Role::input?"Keyboard & mouse recovered":
+               role==Role::serial?"Serial driver recovered":"Runtime restarted",
+               String{}.add("Fault at 0x").hex(next.fault_address).add("   /   ").num(next.restart_us).add(" us").data,Drivers);
+    }
+    if (next.messages!=stats.messages) traffic=now;
+    dirty|=stats.epoch/60!=next.epoch/60;
+    stats=next;
+    auto date=date_from_epoch(stats.epoch);
+    recache|=today.day!=date.day;
+    today=date;
+    revision=__atomic_load_n(&sys::bus().revision,__ATOMIC_ACQUIRE);
+    snapshots=clamp(__atomic_load_n(&sys::bus().checkpoint_id,__ATOMIC_ACQUIRE),0,4);
+    rewinds=__atomic_load_n(&sys::bus().rewinds,__ATOMIC_ACQUIRE);
+    for (int i=0;i<visible;++i)
+        if (stack[i]>=Kernel || stack[i]==Clock || stack[i]==Calendar) dirty=true;
 }
-}
-
-namespace {
 Word clock_cycles() {
     uint32_t a, b;
     asm volatile("lfence; rdtsc; lfence" : "=a"(a), "=d"(b) : : "memory");
@@ -466,7 +497,7 @@ void profile_frames() {
         for (int i = 0; i < 120; ++i) {
             auto start = clock_cycles();
             cursor(width/2 + i, height-46);
-            if (pass == 0) draw(true);
+            if (pass == 0) draw();
             present();
             Word elapsed = (clock_cycles() - start) * 1000000 / stats.tsc_per_ms;
             int j = i;
@@ -492,68 +523,70 @@ void profile_frames() {
     }
     auto duration = (clock_cycles() - begin) * 1000 / stats.tsc_per_ms;
     sys::print(String{}.add("[paced] frames=120 elapsed_us=").num(duration).add('\n').data);
-    cursor(mouse_x,mouse_y);
-    full = true;
+    cursor(mx,my);
+    dirty = true;
 }
 }
 
-void desktop_server() {
-    canvas = sys::map_surface(false);
+void launch(App app) {
+    if (app>=Apps) return;
+    hide(app);
+    auto& w=windows[app];
+    if (!w.open) {
+        auto area=work_area();
+        int ww=min(catalog[app].w,area.w), hh=min(catalog[app].h,area.h);
+        int shift=visible ? (visible%2?1:-1)*(52+visible*20) : 0;
+        w.frame={clamp((width-ww)/2+shift,6,width-ww-6),
+                 clamp(area.y+(area.h-hh)/2+shift/3,area.y,area.bottom()-hh),ww,hh};
+        w.open=true;
+    }
+    stack[visible++]=app;
+    overlay=None;
+    sys::print(String{}.add("[open] ").add(catalog[app].name).add('\n').data);
+}
+
+void notify(const char* title, const char* body, App app) {
+    toast={String{}.add(title),String{}.add(body),app,now+300};
+    dirty=true;
+}
+
+void desktop() {
+    canvas=sys::map_surface(false);
     if (!canvas || !sys::connect() || !init()) {
         sys::print("[desktop] framebuffer unavailable\n");
         sys::exit();
     }
-    layout();
-    mouse_x = width/2;
-    mouse_y = height-50;
-    refresh();
-    flat({0,0,width,height},0x07090f);
-    pulse(width/2-48,height/2-70,96);
-    right(width/2+measure("AetherOS",hero)/2,height/2+14,"AetherOS",hero,white);
-    auto boot = String{}.num(stats.cores).add(" CPUs online   /   ").num(stats.total/256)
-                        .add(" MiB managed   /   Ring 3");
-    label((width-measure(boot.data,mono))/2,height/2+62,boot.data,mono,muted);
-    damage({0,0,width,height});
+    mx=width/2; my=height-116;
+    cursor(mx,my);
+    sample();
+    flat(screen(),0x131d37);
+    app_icon(Brand,width/2-40,height/2-78,80);
+    center(width/2,height/2+48,"AetherOS",hero,snow);
+    damage(screen());
     present();
-    transition({0,0,width,height},0);
-    backdrop();
-    refresh();
+    transition(screen(),0);
     draw();
     present();
     sys::print("[desktop] ready\n");
-    Word last = 0;
+    Word last=0;
     for (;;) {
+        now=sys::now();
+        if (now-last>=25) { sample(); last=now; }
+        service_notes();
+        read_output();
         Input event;
-        while (sys::bus().events.pop(event)) handle(event);
-        Line item;
-        while (sys::bus().output.pop(item)) {
-            item.data[sizeof(item.data)-1] = 0;
-            lines[written++%32] = item;
-            changed = true;
+        bool motion=false;
+        while (sys::bus().events.pop(event)) {
+            handle(event);
+            motion|=!event.key;
         }
-        auto now = sys::now();
-        if (__atomic_exchange_n(&sys::bus().benchmark, 0, __ATOMIC_ACQ_REL)) profile_frames();
-        float target = now < banner_until ? 4.f : -90.f;
-        if (target != banner_position) {
-            // Exact critical-damping update at the 60 Hz presentation cadence.
-            float distance = banner_position-target;
-            float impulse = banner_speed + 18.f*distance;
-            banner_position = target + (distance + impulse/60.f)*0.74081822f;
-            banner_speed = (banner_speed - 18.f*impulse/60.f)*0.74081822f;
-            if (__builtin_fabsf(banner_position-target) < .1f) {
-                banner_speed = 0;
-                banner_position = target;
-            }
-            banner_offset = int(banner_position);
-            redraw_clock = true;
-        }
-        if (flow_frames) { --flow_frames; redraw_hud = true; }
-        if (!app_view && blink != bool((now/50)%2)) { blink = !blink; cursor_blink = true; }
-        if (full || changed || moved || cursor_blink || redraw_hud || redraw_clock || now-last >= 25) {
-            if (now-last >= 25) { refresh(); last = now; }
-            draw();
-            present();
-        }
+        if (__atomic_exchange_n(&sys::bus().benchmark,0,__ATOMIC_ACQ_REL)) profile_frames();
+        if (toast.until && now>=toast.until) { toast.until=0; dirty=true; }
+        if (dirty) { draw(); motion=true; }
+        if (motion) present();
         sys::call(Call::wait_frame,display);
     }
 }
+}
+
+void desktop_server() { desk::desktop(); }
