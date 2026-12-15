@@ -21,6 +21,10 @@ FetchContent_MakeAvailable(limine)
 
 add_executable(kernel.elf
     kernel/main.cpp
+    kernel/sched/image.asm
+    kernel/sched/elf.cpp
+    kernel/sched/scheduler.cpp
+    kernel/arch/x86_64/pci.cpp
     kernel/mm/frames.cpp
     kernel/mm/space.cpp
     kernel/mm/selftest.cpp
@@ -31,7 +35,7 @@ add_executable(kernel.elf
     kernel/arch/x86_64/smp.cpp
     kernel/arch/x86_64/apic.cpp)
 target_compile_definitions(kernel.elf PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:LIMINE_API_REVISION=2>")
-target_include_directories(kernel.elf PRIVATE kernel)
+target_include_directories(kernel.elf PRIVATE kernel include)
 target_include_directories(kernel.elf SYSTEM PRIVATE ${limine_SOURCE_DIR})
 target_compile_options(kernel.elf PRIVATE
     "$<$<COMPILE_LANGUAGE:CXX>:-std=c++20;-ffreestanding;-fno-exceptions;-fno-rtti;-fno-stack-protector;-fno-pic;-mcmodel=kernel;-mno-red-zone;-mgeneral-regs-only;-fno-omit-frame-pointer;-fno-optimize-sibling-calls;-Wall;-Wextra;-Werror;-O2;-g>"
@@ -47,11 +51,26 @@ add_custom_command(OUTPUT limine-install
 add_custom_command(OUTPUT aether.iso
     COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/tools/iso.sh ${limine_SOURCE_DIR}
         ${CMAKE_CURRENT_SOURCE_DIR}/boot/limine.conf ${XORRISO}
-    DEPENDS kernel.elf limine-install tools/iso.sh boot/limine.conf LICENSE VERBATIM)
+    DEPENDS kernel.elf limine-install tools/iso.sh boot/limine.conf LICENSE
+            assets/JetBrainsMono-OFL.txt assets/SpaceGrotesk-OFL.txt VERBATIM)
 add_custom_target(iso ALL DEPENDS aether.iso)
 
 # Build a separate lower-half ELF. Keep symbols for tracing user faults.
-add_executable(user.elf userspace/start.asm userspace/init.cpp kernel/runtime.cpp)
+add_executable(user.elf
+    userspace/start.asm
+    userspace/init.cpp
+    userspace/shell.cpp
+    userspace/wasm/interpreter.cpp
+    userspace/wasm/host.cpp
+    userspace/wasm/service.cpp
+    servers/input.cpp
+    servers/serial.cpp
+    servers/disk.cpp
+    servers/vfs.cpp
+    servers/compositor/fonts.asm
+    servers/compositor/desktop.cpp
+    servers/compositor/gfx.cpp
+    kernel/runtime.cpp)
 target_include_directories(user.elf PRIVATE include userspace)
 target_compile_options(user.elf PRIVATE
     "$<$<COMPILE_LANGUAGE:CXX>:-std=c++20;-ffreestanding;-fno-exceptions;-fno-rtti;-fno-stack-protector;-fno-pic;-mno-red-zone;-msse2;-fno-math-errno;-fno-omit-frame-pointer;-Wall;-Wextra;-Werror;-O2;-g>")
@@ -59,8 +78,6 @@ set(user_script ${CMAKE_CURRENT_SOURCE_DIR}/userspace/link.ld)
 set_property(TARGET user.elf PROPERTY LINK_DEPENDS ${user_script})
 target_link_options(user.elf PRIVATE -T ${user_script} -z max-page-size=4096 --fatal-warnings)
 set_property(SOURCE kernel/sched/image.asm PROPERTY OBJECT_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/user.elf)
-target_sources(kernel.elf PRIVATE kernel/sched/image.asm kernel/sched/elf.cpp kernel/sched/scheduler.cpp)
-target_include_directories(kernel.elf PRIVATE include)
 
 find_program(WASM_LD wasm-ld REQUIRED)
 add_custom_command(OUTPUT demo.wasm
@@ -74,17 +91,10 @@ add_custom_command(OUTPUT seed.img
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tools/disk.py seed.img demo.wasm
     DEPENDS tools/disk.py demo.wasm VERBATIM)
 add_custom_target(disk ALL DEPENDS seed.img)
-target_sources(kernel.elf PRIVATE kernel/arch/x86_64/pci.cpp)
-target_sources(user.elf PRIVATE servers/disk.cpp servers/vfs.cpp)
-target_sources(user.elf PRIVATE userspace/wasm/interpreter.cpp userspace/wasm/host.cpp)
-target_sources(user.elf PRIVATE servers/input.cpp servers/serial.cpp)
-target_sources(user.elf PRIVATE userspace/shell.cpp userspace/wasm/service.cpp)
 
 set(stb ${CMAKE_CURRENT_BINARY_DIR}/stb_truetype.h)
-if(NOT EXISTS ${stb})
-    file(DOWNLOAD https://raw.githubusercontent.com/nothings/stb/21866938dc8288aec83f31bb02e655a0d3847cd7/stb_truetype.h
-        ${stb} EXPECTED_HASH SHA256=428cfe93520f2aed5e413a220b0db5bba5b17e2ebe5a64e4a8efa9eeeb67ec5f)
-endif()
+file(DOWNLOAD https://raw.githubusercontent.com/nothings/stb/21866938dc8288aec83f31bb02e655a0d3847cd7/stb_truetype.h
+    ${stb} EXPECTED_HASH SHA256=428cfe93520f2aed5e413a220b0db5bba5b17e2ebe5a64e4a8efa9eeeb67ec5f)
 set(sans ${CMAKE_CURRENT_SOURCE_DIR}/assets/SpaceGrotesk-Medium.ttf)
 set(mono ${CMAKE_CURRENT_SOURCE_DIR}/assets/JetBrainsMono-Regular.ttf)
 add_custom_command(OUTPUT atlas.bin
@@ -92,5 +102,3 @@ add_custom_command(OUTPUT atlas.bin
     COMMAND ./atlas ${sans} ${mono} atlas.bin
     DEPENDS tools/atlas.c ${stb} ${sans} ${mono} VERBATIM)
 set_property(SOURCE servers/compositor/fonts.asm PROPERTY OBJECT_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/atlas.bin)
-target_sources(user.elf PRIVATE servers/compositor/fonts.asm)
-target_sources(user.elf PRIVATE servers/compositor/desktop.cpp servers/compositor/gfx.cpp)

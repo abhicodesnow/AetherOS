@@ -10,3 +10,14 @@ jobs:
       - uses: actions/checkout@v4
       - run: docker build -t aetheros .
       - run: docker run --rm --network none aetheros make test
+      - name: Package bootable artifacts
+        run: |
+          id=$(docker create aetheros python3 tools/package.py)
+          docker start --attach "$id"
+          docker cp "$id:/aether/build/AetherOS-x86_64.tar.gz" .
+          docker rm "$id"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aetheros-x86_64
+          path: AetherOS-x86_64.tar.gz
+          if-no-files-found: error

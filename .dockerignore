@@ -1,6 +1,9 @@
 *
 !CMakeLists.txt
 !Makefile
+!README.md
+!docs/
+!docs/*.md
 !LICENSE
 !boot/
 !kernel/
@@ -10,3 +13,4 @@
 !assets/
 !tests/
 !tools/
+docs/media/

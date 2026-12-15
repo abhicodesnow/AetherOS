@@ -1,3 +1,4 @@
+#include <aether/surface.hpp>
 #include <limine.h>
 #include <aether/session.hpp>
 #include "arch/x86_64/pci.hpp"
@@ -26,6 +27,8 @@ cap::Object file_region{Type::frame, Word(file_pages), 0};
 pci::Device block;
 cap::Object block_io{Type::device, Word(&block), 0};
 mm::Phys bus_frames[shared_pages];
+mm::Phys surface_frames[surface_pages];
+cap::Object canvas{Type::frame, Word(surface_frames), 0, surface_pages};
 cap::Object bus{Type::frame, Word(bus_frames), 0};
 cap::Object monitor{Type::telemetry, 0, 0};
 cap::Object recovery{Type::supervisor, 0, 0};
@@ -121,6 +124,8 @@ void spawn(Role role, unsigned core, Word argument) {
     if (role == Role::wasm && test_mode) task.caps.seed(test, harness, write);
     if (service_mode && !test_mode && role >= Role::wasm)
         task.caps.seed(session, bus, read | write);
+    if (!test_mode && (role == Role::wasm || role == Role::desktop))
+        task.caps.seed(surface, canvas, role == Role::desktop ? read : read | write);
     if (role == Role::input) {
         task.caps.seed(input, keyboard, read | write);
         asm volatile("cli" : : : "memory");
@@ -338,7 +343,7 @@ void syscall(RunQueue& q, Task& t) {
             if (f.rdx != read && f.rdx != write) return;
             auto* frame = t.caps.require(handle, Type::frame, read | f.rdx);
             if (!frame) return;
-            if (f.r10 >= shared_pages) return;
+            if (f.r10 >= frame->length) return;
             auto physical = reinterpret_cast<mm::Phys*>(frame->value)[f.r10];
             mm::retain(physical);
             if (!t.memory.map(f.rsi, physical,
@@ -474,6 +479,10 @@ void framebuffer(const limine_framebuffer& fb) {
     spawn(Role::vfs, 0, 0);
     spawn(Role::wasm, 0, testing);
     if (!testing) {
+        for (auto& frame : surface_frames) {
+            frame = mm::allocate();
+            if (!frame) panic("surface frame unavailable");
+        }
         for (auto& frame : bus_frames) {
             frame = mm::allocate();
             if (!frame) panic("session frames unavailable");

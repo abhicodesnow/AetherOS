@@ -1,3 +1,4 @@
+#include "surface.hpp"
 #include "gfx.hpp"
 #include "session.hpp"
 #include "text.hpp"
@@ -8,6 +9,10 @@ using namespace abi;
 using text::String;
 Metrics stats;
 Rect terminal, hud, timeline;
+Surface* canvas;
+bool app_view, floating, dragging;
+int drag_x, drag_y, float_x, float_y;
+Rect tab(int i) { return {width/2-125+i*126,21,122,34}; }
 Line lines[32];
 unsigned written, chars;
 Text command{}, history{};
@@ -15,7 +20,7 @@ bool show_hud = true, palette, blink, full = true, changed;
 bool moved, redraw_hud, redraw_time, redraw_clock, cursor_blink;
 int selected;
 Word banner_until;
-int banner_offset;
+int banner_offset = -90;
 float banner_position = -90.f, banner_speed;
 unsigned flow_frames;
 constexpr const char* commands[] = {"status","ps","memory","run","snapshot","increment","rewind","help"};
@@ -36,14 +41,25 @@ uint64_t last_message;
 unsigned revision, snapshot, rewinds;
 constexpr unsigned pad = 24;
 
+void workspace(bool app) {
+    if (app_view != app) transition(terminal, app ? 1 : -1);
+    app_view = app;
+    palette = false;
+    command = {};
+    chars = 0;
+    full = true;
+    sys::print(app ? "[workspace] runtime\n" : "[workspace] terminal\n");
+}
+
 void layout() {
     int margin = width >= 1200 ? 60 : 30;
     int top = height >= 740 ? 130 : 96;
-    int split = show_hud ? min(390, width / 3) + 16 : 0;
+    int split = show_hud && !floating ? min(390, width / 3) + 16 : 0;
     int area = height - top - 72;
     terminal = {margin,top,width - margin*2 - split,area-168};
     timeline = {margin,terminal.bottom()+16,terminal.w,152};
-    hud = {terminal.right()+16,top,split-16,area};
+    hud = floating ? Rect{float_x,float_y,min(390,width/3),area} :
+                     Rect{terminal.right()+16,top,split-16,area};
 }
 
 String time_string(Word ticks) {
@@ -56,7 +72,14 @@ void chrome() {
     pulse(x, y-4, 36);
     label(x+47, y+3, "AetherOS", header, white);
     flat({x+166,y-19,1,28}, white, 44);
-    label(x+185, y+1, "Workspace 01", body, muted);
+    if (width > 1100) label(x+185, y+1, app_view ? "Workspace 02" : "Workspace 01", body, muted);
+    for (int i = 0; i < 2; ++i) {
+        auto slot = tab(i);
+        bool active = i == int(app_view);
+        box(slot,10,active ? cyan : white,active ? 24 : 8,active ? cyan : white,active ? 83 : 40);
+        auto name = i ? "02  Runtime" : "01  Shell";
+        label(slot.x+(slot.w-measure(name,small))/2,slot.y+22,name,small,active ? cyan : muted);
+    }
     int end = width - x;
     dot(end - 218,y-5,8,green,22);
     dot(end - 218,y-5,3,green);
@@ -74,12 +97,23 @@ void chrome() {
     };
     key(x, "F12", show_hud ? "Hide HUD" : "Show HUD");
     key(x+146, "Super + Space", "Commands");
-    key(x+392, "Enter", "Run");
+    key(x+392, "Tab", "Workspace");
     right(end,foot,"x86_64   /   UEFI   /   RING 3",mono_s,subtle);
 }
 
 void draw_terminal() {
     auto r = terminal;
+    if (app_view) {
+        label(r.x+24,r.y+38,"Runtime surface",title,white);
+        right(r.right()-24,r.y+38,"SHARED MEMORY",mono_s,violet);
+        flat({r.x+1,r.y+58,r.w-2,1},white,27);
+        int h = min((r.w-48)/2,r.h-120);
+        Rect view{r.x+(r.w-h*2)/2,r.y+70,h*2,h};
+        image(*canvas,view);
+        label(r.x+24,r.bottom()-20,"Julia orbit",body,white);
+        right(r.right()-24,r.bottom()-20,String{}.add("State ").num(revision).data,mono,cyan);
+        return;
+    }
 
     int x = r.x+pad, y = r.y;
     box({x,y+18,32,32},9,cyan,22,cyan,44);
@@ -245,7 +279,8 @@ void draw_palette() {
 
 void notification() {
     int x = width/2 - 195;
-    int y = banner_offset;
+    int y = 72;
+    x += (banner_offset-4)/2;
     box({x,y,390,56},13,0x241626,253,red,174);
     dot(x+21,y+26,5,red);
     label(x+38,y+22,"Disk driver recovered",body,white);
@@ -257,14 +292,15 @@ void draw(bool repaint = false) {
         restore({0,0,width,height});
         panel(terminal,true);
         panel(timeline,false);
-        if (show_hud) panel(hud,false);
+        if (show_hud && !floating) panel(hud,false);
         cache_panels();
     }
-    if (full || palette || repaint) {
+    if (full || palette || repaint || floating) {
         if (!full) restore_panel({0,0,width,height});
         chrome();
         draw_terminal();
         draw_timeline();
+        if (floating && show_hud) panel(hud,false);
         draw_hud();
         if (palette) draw_palette();
         if (banner_offset > -56) notification();
@@ -300,9 +336,9 @@ void draw(bool repaint = false) {
             restore(clock);
             right(width-terminal.x,43,time_string(stats.uptime).data,mono,white);
             damage(clock);
-            Rect banner{width/2-196,0,392,96};
+            Rect banner{width/2-246,70,492,58};
             restore(banner);
-            flat({banner.x,69,banner.w,1},white,40);
+
             if (banner_offset > -56) notification();
             damage(banner);
         }
@@ -328,7 +364,22 @@ void handle(Input event) {
         mouse_x = clamp(mouse_x + event.dx,0,width-1);
         mouse_y = clamp(mouse_y + event.dy,0,height-1);
         if (hovered || timeline.hit(mouse_x,mouse_y)) redraw_time = true;
-        if ((event.buttons & 1) && !(last_buttons & 1) && !palette) {
+        bool pressed = (event.buttons & 1) && !(last_buttons & 1);
+        if (!palette && show_hud && pressed && hud.hit(mouse_x,mouse_y) && mouse_y < hud.y+64) {
+            drag_x = mouse_x-hud.x;
+            drag_y = mouse_y-hud.y;
+            dragging = true;
+        }
+        if (dragging) {
+            float_x = clamp(mouse_x-drag_x,8,width-hud.w-8);
+            float_y = clamp(mouse_y-drag_y,75,height-hud.h-8);
+            dragging = event.buttons & 1;
+            floating = dragging || float_x < width-hud.w-100;
+            layout();
+            full = true;
+        } else if (pressed && !palette && (!show_hud || !hud.hit(mouse_x,mouse_y))) {
+            if (tab(0).hit(mouse_x,mouse_y)) workspace(false);
+            if (tab(1).hit(mouse_x,mouse_y)) workspace(true);
             for (unsigned i = 0; i < snapshot; ++i) {
                 int px = timeline.x + pad + (timeline.w - 2*pad)*(i+1)/5;
                 if (Rect{px-20,timeline.y+67,40,48}.hit(mouse_x,mouse_y))
@@ -342,7 +393,9 @@ void handle(Input event) {
         return;
     }
     changed = true;
-    if (key == hud_key) { show_hud = !show_hud; full = true; layout(); }
+    if (key == '\t') { workspace(!app_view); return; }
+    if (app_view && !palette && key < 256 && key != 27) workspace(false);
+    if (key == hud_key) { floating = false; show_hud = !show_hud; full = true; layout(); }
     else if (key == launcher_key || key == 27) {
         palette = key == launcher_key && !palette;
         selected = 0;
@@ -391,6 +444,7 @@ void refresh() {
     revision = __atomic_load_n(&sys::bus().revision, __ATOMIC_ACQUIRE);
     snapshot = clamp(__atomic_load_n(&sys::bus().checkpoint_id, __ATOMIC_ACQUIRE), 0, 4);
     rewinds = __atomic_load_n(&sys::bus().rewinds, __ATOMIC_ACQUIRE);
+    if (app_view && revision != previous) changed = true;
     redraw_time |= previous != revision || depth != snapshot || restores != rewinds;
 }
 }
@@ -430,13 +484,24 @@ void profile_frames() {
 }
 
 void desktop_server() {
-    if (!sys::connect() || !init()) {
+    canvas = sys::map_surface(false);
+    if (!canvas || !sys::connect() || !init()) {
         sys::print("[desktop] framebuffer unavailable\n");
         sys::exit();
     }
     layout();
     mouse_x = width/2;
     mouse_y = height-50;
+    refresh();
+    flat({0,0,width,height},0x07090f);
+    pulse(width/2-48,height/2-70,96);
+    right(width/2+measure("AetherOS",hero)/2,height/2+14,"AetherOS",hero,white);
+    auto boot = String{}.num(stats.cores).add(" CPUs online   /   ").num(stats.total/256)
+                        .add(" MiB managed   /   Ring 3");
+    label((width-measure(boot.data,mono))/2,height/2+62,boot.data,mono,muted);
+    damage({0,0,width,height});
+    present();
+    transition({0,0,width,height},0);
     backdrop();
     refresh();
     draw();
@@ -454,7 +519,7 @@ void desktop_server() {
         }
         auto now = sys::now();
         if (__atomic_exchange_n(&sys::bus().benchmark, 0, __ATOMIC_ACQ_REL)) profile_frames();
-        float target = now < banner_until ? 28.f : -90.f;
+        float target = now < banner_until ? 4.f : -90.f;
         if (target != banner_position) {
             // Exact critical-damping update at the 60 Hz presentation cadence.
             float distance = banner_position-target;
@@ -469,7 +534,7 @@ void desktop_server() {
             redraw_clock = true;
         }
         if (flow_frames) { --flow_frames; redraw_hud = true; }
-        if (blink != bool((now/50)%2)) { blink = !blink; cursor_blink = true; }
+        if (!app_view && blink != bool((now/50)%2)) { blink = !blink; cursor_blink = true; }
         if (full || changed || moved || cursor_blink || redraw_hud || redraw_clock || now-last >= 25) {
             if (now-last >= 25) { refresh(); last = now; }
             draw();

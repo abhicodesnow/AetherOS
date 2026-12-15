@@ -7,6 +7,7 @@ struct Object {
     Type type;
     uint64_t value;
     uint64_t epoch;
+    unsigned length = abi::shared_pages;
 };
 
 struct Token {

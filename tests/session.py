@@ -81,6 +81,15 @@ class Guest:
             self.hmp(f"sendkey {key} 25")
             time.sleep(.06)
 
+    def click(self, dx, dy):
+        offset = self.log.stat().st_size
+        self.hmp(f"mouse_move {dx} {dy}")
+        time.sleep(.13)
+        self.hmp("mouse_button 1")
+        time.sleep(.13)
+        self.hmp("mouse_button 0")
+        return offset
+
     def close(self):
         try:
             self.monitor.sendall(b"quit\n")
@@ -105,6 +114,26 @@ def check():
         guest.wait("compositor")
         guest.wait("[input] PS/2 IRQ acknowledged")
         guest.serial("ps | where name=wasm | count", "1 process")
+        guest.keys("tab")
+        guest.wait("[workspace] runtime")
+        time.sleep(.35)
+        def pixels(name):
+            screen = guest.screen(name)
+            start = len(screen) - 1280*800*3
+            return b"".join(screen[start+(row*1280+150)*3:start+(row*1280+720)*3]
+                            for row in range(215,490))
+        original = pixels("runtime")
+        guest.wait("Snapshot saved. Counter = 1", guest.click(-98, -138))
+        guest.wait("Runtime counter = 2", guest.click(102, 0))
+        time.sleep(.3)
+        if pixels("runtime-next") == original:
+            raise RuntimeError("Application surface did not change")
+        guest.wait("State restored. Counter = 1", guest.click(102, 0))
+        time.sleep(.3)
+        if pixels("runtime-restored") != original:
+            raise RuntimeError("Application pixels changed after rewind")
+        guest.keys("tab")
+        guest.wait("[workspace] terminal")
         guest.serial("snapshot", "Snapshot saved. Counter = 1")
         guest.serial("increment", "Runtime counter = 2")
         guest.serial("snapshot", "Snapshot saved. Counter = 2")

@@ -1,3 +1,4 @@
+#include <emmintrin.h>
 #include "gfx.hpp"
 #include "session.hpp"
 
@@ -5,6 +6,7 @@ namespace gfx {
 int width, height;
 namespace {
 constexpr int max_w = 1440, max_h = 900;
+alignas(64) Color previous[max_w * max_h];
 alignas(64) Color panes[max_w * max_h];
 alignas(64) Color background[max_w * max_h], surface[max_w * max_h];
 alignas(64) Color reduced[max_w * max_h / 16], horizontal[max_w * max_h / 16];
@@ -216,6 +218,65 @@ void restore_panel(Rect area) {
 namespace {
 Rect mouse{-30,-30,17,23};
 }
+// Snapshot the old surface before changing scenes. The steady-state path
+// never copies this buffer or reads back uncached framebuffer memory.
+Rect transition_region;
+int slide;
+bool transitioning;
+void transition(Rect region, int direction) {
+    region = clip(region);
+    transition_region = region;
+    slide = direction;
+    transitioning = true;
+    for (int y = region.y; y < region.bottom(); ++y) {
+        int pos = y*width+region.x;
+        __builtin_memcpy(previous+pos,surface+pos,region.w*4);
+    }
+}
+
+static void fade(Color* dest, Color* before, Color* after, int n, int opacity) {
+    auto lo = _mm_setzero_si128();
+    auto a = _mm_set1_epi16(opacity), b = _mm_set1_epi16(256-opacity);
+    for (int i = 0; i < n; i += 4) {
+        auto src = _mm_loadu_si128(reinterpret_cast<const __m128i*>(after+i));
+        auto old = _mm_loadu_si128(reinterpret_cast<const __m128i*>(before+i));
+        auto mix = [&](auto x, auto y) {
+            return _mm_srli_epi16(_mm_add_epi16(_mm_mullo_epi16(x,a),_mm_mullo_epi16(y,b)),8);
+        };
+        auto value = _mm_packus_epi16(mix(_mm_unpacklo_epi8(src,lo), _mm_unpacklo_epi8(old,lo)),
+                                       mix(_mm_unpackhi_epi8(src,lo), _mm_unpackhi_epi8(old,lo)));
+        _mm_storeu_si128(reinterpret_cast<__m128i*>(dest+i), value);
+    }
+}
+
+static void animate(Color* vram) {
+    Rect r = transition_region;
+    // Positions sampled from a critically damped step. Use time rather than
+    // frame count to skip missed presents under software emulation.
+    constexpr int progression[] = {0,23,63,105,142,172,196,214,227,236,243,248,252,254,256};
+    auto start = sys::now();
+    for (unsigned step = 1; step < 14;) {
+        int a = progression[step];
+        int moved = r.w * a / 256;
+        for (int y = r.y; y < r.bottom(); ++y) {
+            auto* dest = vram + y*(screen.pitch/4) + r.x;
+            auto* old = previous + y*width + r.x;
+            auto* next = surface + y*width + r.x;
+            if (!slide) fade(dest,old,next,r.w,a);
+            else if (slide > 0) {
+                __builtin_memcpy(dest,old+moved,(r.w-moved)*4);
+                __builtin_memcpy(dest+r.w-moved,next,moved*4);
+            } else {
+                __builtin_memcpy(dest,next+r.w-moved,moved*4);
+                __builtin_memcpy(dest+moved,old,(r.w-moved)*4);
+            }
+        }
+        sys::call(abi::Call::wait_frame,abi::display);
+        step = max(step+1,1+(sys::now()-start)*3/5);
+    }
+    transitioning = false;
+}
+
 void cursor(int x, int y) {
     damage(mouse);
     mouse.x = x;
@@ -237,6 +298,7 @@ void present() {
         for (int i = 0; i < 3; ++i) line(r.x+5+i,r.y+12,r.x+9+i,r.y+20,cyan);
     }
     auto* vram = reinterpret_cast<Color*>(abi::display_va);
+    if (transitioning) animate(vram);
     for (unsigned i = 0; i < count; ++i) {
         auto r = regions[i];
         for (int y = r.y; y < r.bottom(); ++y) {
@@ -249,6 +311,20 @@ void present() {
         for (int j = 0; j < r.h; ++j)
             __builtin_memcpy(surface+(j+r.y)*width+r.x,saved[j],r.w*4);
     count = 0;
+}
+void image(const abi::Surface& app, Rect dest) {
+    auto bounds = clip(dest);
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        auto seq = __atomic_load_n(&app.sequence,__ATOMIC_ACQUIRE);
+        auto& source = app.pixels[(seq/2)&1];
+        for (int y = bounds.y; y < bounds.bottom(); ++y) {
+            auto& row = source[(y-dest.y)*abi::surface_h/dest.h];
+            for (int x = bounds.x; x < bounds.right(); ++x)
+                surface[y*width+x] = __atomic_load_n(row + (x-dest.x)*abi::surface_w/dest.w,
+                                                     __ATOMIC_RELAXED);
+        }
+        if (seq == __atomic_load_n(&app.sequence,__ATOMIC_ACQUIRE)) break;
+    }
 }
 void pulse(int x, int y, int s) {
     constexpr int points[][2] = {{0,0},{6,0},{11,-10},{17,11},{22,-3},{25,0},{31,0}};

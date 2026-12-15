@@ -1,5 +1,6 @@
 #pragma once
 #include <aether/session.hpp>
+#include <aether/surface.hpp>
 
 namespace gfx {
 using Color = uint32_t;
@@ -32,6 +33,8 @@ void damage(Rect r);
 void cache_panels();
 void restore_panel(Rect r);
 void cursor(int x, int y);
+void transition(Rect region, int direction);
 void present();
+void image(const abi::Surface& app, Rect dest);
 void pulse(int x, int y, int size);
 }

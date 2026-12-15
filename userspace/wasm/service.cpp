@@ -1,3 +1,4 @@
+#include "surface.hpp"
 #include "session.hpp"
 #include "text.hpp"
 
@@ -5,6 +6,34 @@ bool run_demo();
 namespace {
 using namespace abi;
 volatile unsigned counter;
+Surface* canvas;
+
+void paint(unsigned value) {
+    auto seq = __atomic_load_n(&canvas->sequence, __ATOMIC_ACQUIRE);
+    unsigned slot = ((seq/2)+1) & 1;
+    __atomic_store_n(&canvas->sequence, seq+1, __ATOMIC_RELEASE);
+    for (unsigned y = 0; y < surface_h; ++y) {
+        for (unsigned x = 0; x < surface_w; ++x) {
+            // A Julia set whose orbit changes with the checkpointed value.
+            float u = (int(x)-160)/87.f, v = (int(y)-80)/87.f;
+            float real = -.79f + (value%9)*.009f;
+            float imag = .12f + (value%7)*.014f;
+            unsigned n = 0;
+            while (n < 64 && u*u + v*v <= 4.f) {
+                float next = u*u-v*v + real;
+                v = 2.f*u*v + imag;
+                u = next;
+                ++n;
+            }
+            constexpr unsigned palette[] = {0x080e20,0x0c1430,0x101d42,0x152a57,
+                0x203b79,0x284c9d,0x365fc8,0x5763d4,0x7962ed,0x9b83fa,
+                0xb9adff,0xc3deff,0x8ef2ff,0x42deff,0x2396df,0x1462ab};
+            unsigned color = n == 64 ? 0x080d20 : palette[n%16];
+            __atomic_store_n(&canvas->pixels[slot][y][x],color,__ATOMIC_RELAXED);
+        }
+    }
+    __atomic_store_n(&canvas->sequence,seq+2,__ATOMIC_RELEASE);
+}
 void result(const char* message, uint32_t color = 0x00f0ff) {
     Line reply{};
     reply.color = color;
@@ -13,12 +42,15 @@ void result(const char* message, uint32_t color = 0x00f0ff) {
     sys::bus().results.push(reply);
 }
 void update() {
+    paint(counter);
     __atomic_store_n(&sys::bus().revision, counter, __ATOMIC_RELEASE);
 }
 }
 
 void runtime_server() {
     if (!sys::connect()) sys::exit();
+    canvas = sys::map_surface(true);
+    if (!canvas) sys::exit();
     auto& bus = sys::bus();
     if (!run_demo()) {
         result("Disk-backed WASM failed to start.", 0xff527e);
