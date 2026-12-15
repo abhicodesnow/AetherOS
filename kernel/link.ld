@@ -19,5 +19,9 @@ SECTIONS {
     .rodata ALIGN(4096) : { *(.rodata .rodata.*) } :rodata
     .data ALIGN(4096) : { *(.data .data.*) } :data
     .bss : { *(.bss .bss.*) *(COMMON) } :data
+    text_begin = ADDR(.text);
+    rodata_begin = ADDR(.rodata);
+    data_begin = ADDR(.data);
+    kernel_end = .;
     /DISCARD/ : { *(.eh_frame*) *(.note*) *(.comment*) }
 }

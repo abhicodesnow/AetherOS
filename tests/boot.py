@@ -54,6 +54,9 @@ def boot(mode, bios=False):
         valid &= marker in output
     ticks = re.search(r"\[timer\] LAPIC ticks=(\d+)", output)
     valid &= bool(ticks and int(ticks[1]) >= 3)
+    if mode in ("memory", "bench"):
+        valid &= "[mm] slab objects=100000 leaked_frames=0" in output
+        valid &= "[mm] COW fault=1 rollback=ok leaked_frames=0" in output
     if fault:
         valid &= f"[fault] {fault}" in output and "[panic] unhandled interrupt" in output
         if mode == "double":
@@ -77,6 +80,7 @@ def boot(mode, bios=False):
 if __name__ == "__main__":
     check_elf()
     boot("boot")
+    boot("memory")
     for test in FAULTS:
         boot(test)
     boot("boot", bios=True)

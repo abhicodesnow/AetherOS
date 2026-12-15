@@ -1,4 +1,5 @@
 #include "cpu.hpp"
+#include "mm/space.hpp"
 
 namespace {
 struct [[gnu::packed]] Descriptor {
@@ -98,6 +99,7 @@ extern "C" void handle_interrupt(const InterruptFrame* f) {
 
     uint64_t cr2;
     asm volatile("mov %%cr2, %0" : "=r"(cr2));
+    if (f->vector == 14 && mm::handle_write_fault(cr2, f->error)) return;
     if (f->vector == 8) {
         const auto address = reinterpret_cast<uint64_t>(f);
         const auto start = reinterpret_cast<uint64_t>(fault_stack);

@@ -18,8 +18,9 @@ def main():
     parser.add_argument("--test", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as temp:
+        accel = os.getenv("AETHER_ACCEL", "tcg")
         cmd = ["qemu-system-x86_64", "-machine", "q35", "-m", "256M",
-               "-accel", os.getenv("AETHER_ACCEL", "tcg"), "-nic", "none",
+               "-accel", accel, "-cpu", "host" if accel == "kvm" else "max", "-nic", "none",
                "-boot", "d", "-cdrom", str(args.image), "-no-reboot",
                "-display", "none", "-serial", "stdio", "-monitor", "none"]
         if not args.bios:

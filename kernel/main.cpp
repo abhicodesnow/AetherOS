@@ -1,5 +1,5 @@
-#define LIMINE_API_REVISION 2
 #include <limine.h>
+#include "mm/space.hpp"
 #include "arch/x86_64/cpu.hpp"
 
 namespace {
@@ -8,6 +8,7 @@ namespace {
 REQUEST LIMINE_BASE_REVISION(2)
 REQUEST limine_hhdm_request hhdm{LIMINE_HHDM_REQUEST, 0, nullptr};
 REQUEST limine_memmap_request memory{LIMINE_MEMMAP_REQUEST, 0, nullptr};
+REQUEST limine_executable_address_request location{LIMINE_EXECUTABLE_ADDRESS_REQUEST, 0, nullptr};
 REQUEST limine_rsdp_request rsdp{LIMINE_RSDP_REQUEST, 0, nullptr};
 REQUEST limine_firmware_type_request firmware{LIMINE_FIRMWARE_TYPE_REQUEST, 0, nullptr};
 REQUEST limine_executable_file_request image{LIMINE_EXECUTABLE_FILE_REQUEST, 0, nullptr};
@@ -53,7 +54,7 @@ extern "C" [[noreturn]] void kernel_main() {
     serial::init();
     serial::write("\nAetherOS | x86_64\n");
     if (!LIMINE_BASE_REVISION_SUPPORTED || !hhdm.response || !memory.response ||
-        !rsdp.response || !firmware.response || !image.response)
+        !location.response || !rsdp.response || !firmware.response || !image.response)
         panic("missing Limine boot information");
     const char* cmdline = image.response->executable_file->cmdline;
     testing = cmdline && starts_with(cmdline, "test=");
@@ -75,6 +76,8 @@ extern "C" [[noreturn]] void kernel_main() {
 
     cpu::install_tables();
     serial::write("[cpu] GDT TSS IDT=256\n");
+    mm::init_frames(*map, offset);
+    mm::init_paging(location.response->physical_base, location.response->virtual_base);
     cpu::start_timer(rsdp.response->address, offset);
     asm volatile("sti" ::: "memory");
     while (cpu::ticks() < 3) asm volatile("hlt");
@@ -84,6 +87,10 @@ extern "C" [[noreturn]] void kernel_main() {
 
     if (testing) {
         if (equal(cmdline, "test=boot")) cpu::test_exit(0x10);
+        if (equal(cmdline, "test=memory") || equal(cmdline, "test=bench")) {
+            mm::selftest(equal(cmdline, "test=bench"));
+            cpu::test_exit(0x10);
+        }
         inject_fault(cmdline);
     }
     for (;;) asm volatile("hlt");

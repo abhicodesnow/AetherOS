@@ -21,11 +21,15 @@ FetchContent_MakeAvailable(limine)
 
 add_executable(kernel.elf
     kernel/main.cpp
+    kernel/mm/frames.cpp
+    kernel/mm/space.cpp
+    kernel/mm/selftest.cpp
     kernel/runtime.cpp
     kernel/arch/x86_64/entry.asm
     kernel/arch/x86_64/serial.cpp
     kernel/arch/x86_64/interrupts.cpp
     kernel/arch/x86_64/apic.cpp)
+target_compile_definitions(kernel.elf PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:LIMINE_API_REVISION=2>")
 target_include_directories(kernel.elf PRIVATE kernel)
 target_include_directories(kernel.elf SYSTEM PRIVATE ${limine_SOURCE_DIR})
 target_compile_options(kernel.elf PRIVATE

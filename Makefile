@@ -4,7 +4,7 @@ export PATH := $(CURDIR)/.tools/usr/bin:$(PATH)
 export LD_LIBRARY_PATH := $(CURDIR)/.tools/usr/lib/x86_64-linux-gnu$(if $(LD_LIBRARY_PATH),:$(LD_LIBRARY_PATH))
 endif
 
-.PHONY: all run debug test clean
+.PHONY: all run debug test bench clean
 all:
 	cmake -S . -B build -G Ninja
 	cmake --build build
@@ -17,6 +17,9 @@ debug: all
 
 test: all
 	python3 tests/boot.py
+
+bench: all
+	python3 tests/bench.py
 
 clean:
 	rm -rf build

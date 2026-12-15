@@ -2,7 +2,7 @@
 
 AetherOS is an experimental x86-64 operating system written in freestanding C++20 and NASM. The long-term goal is a capability-based microkernel with isolated drivers, copy-on-write process snapshots and a WebAssembly userspace.
 
-**Phase 1 · Boot and interrupts** — The kernel boots through Limine, installs its own exception handlers and enters an interrupt-driven idle loop. All output goes to the serial console. The shell and graphical desktop are future milestones.
+**Phase 2 · Memory and snapshots** — The kernel boots through Limine, owns its page tables and supports copy-on-write address spaces. All output goes to the serial console. The shell and graphical desktop are future milestones.
 
 ## Run in QEMU
 
@@ -36,7 +36,8 @@ make run
 | --- | --- |
 | `make` | Build `build/kernel.elf` with debug symbols and the hybrid `build/aether.iso` |
 | `make run` | Start QEMU with OVMF and serial output in the terminal |
-| `make test` | Boot six guests, check diagnostics and symbolize fault traces |
+| `make test` | Boot seven guests, check diagnostics and symbolize fault traces |
+| `make bench` | Compare COW snapshots and full copies, saving the samples in `build/memory.csv` |
 | `make debug` | Pause QEMU at reset with GDB listening on 127.0.0.1 port 1234 |
 | `make clean` | Remove build outputs and the downloaded Limine source |
 
@@ -55,6 +56,7 @@ Run `make test` locally or `docker run --rm --network none aetheros make test` a
 | Guest | What the test checks |
 | --- | --- |
 | UEFI and BIOS | Firmware type, higher-half direct map, descriptor tables, ACPI discovery and at least three timer interrupts |
+| Memory | Slab stress, COW write fault, snapshot rollback and frame accounting |
 | Divide error | Executing integer division by zero enters vector 0 |
 | Page fault | Reading an unmapped null page enters vector 14 with CR2 equal to zero |
 | General protection | Loading an invalid data segment produces vector 13 and the expected selector error code |
@@ -71,7 +73,7 @@ Test images select a fault using the Limine command line. The normal ISO boots w
 - [Descriptor tables](kernel/arch/x86_64/interrupts.cpp) define kernel and user segments, a bootstrap TSS and the double-fault stack.
 - [Interrupt controllers](kernel/arch/x86_64/apic.cpp) validate ACPI tables, mask legacy interrupts and calibrate the local APIC timer against the PIT.
 
-The current target is QEMU q35 with one bootstrap processor, xAPIC and ACPI tables below 4 GiB. External I/O APIC lines stay masked until drivers can claim them. The next milestone is a 4 KiB physical frame allocator built from the Limine memory map, followed by page tables, a slab allocator and copy-on-write.
+The current target is QEMU q35 with one bootstrap processor, xAPIC and ACPI tables below 4 GiB. External I/O APIC lines stay masked until drivers can claim them. See [frame ownership and copy-on-write](docs/decisions/002-memory.md) for address-space and allocator invariants.
 
 ## License
 
