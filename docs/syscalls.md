@@ -27,7 +27,7 @@ Use SYSCALL with the operation in RAX, handle in RDI, then RSI, RDX, R10 and R8.
 | irq_ack | input WRITE | Reenable pending PS/2 lines after draining the controller |
 | port_in, port_out | device READ or WRITE | Access a bounded offset and width inside the assigned I/O BAR |
 | dma | device WRITE | Map a 64 KiB shared DMA region and return its physical address |
-| driver_fault | supervisor WRITE | Request a controlled fault from an idle disk service |
+| driver_fault | supervisor WRITE | RSI selects an idle disk (0) or a sleeping input, serial or WASM task by role |
 | exit | own thread | Release address space and stop |
 | finish | test harness WRITE | Only issued to the integration test processes |
 

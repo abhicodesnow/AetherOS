@@ -1,92 +1,79 @@
 # AetherOS
 
-AetherOS is an experimental x86-64 operating system written in freestanding C++20 and NASM. The long-term goal is a capability-based microkernel with isolated drivers, copy-on-write process snapshots and a WebAssembly userspace.
+AetherOS is an experimental **x86-64 capability microkernel** written in freestanding C++20 and NASM. Its desktop lets you watch IPC, crash a userspace driver, and rewind an application while the rest of the system keeps running.
 
-Run **`make desktop`** for the graphical interface or **`make run`** for a serial session. In [AetherShell](docs/desktop.md), try `snapshot`, `increment`, then `crash` to see a Ring 3 runtime recover from a saved checkpoint.
+![AetherOS in QEMU showing live telemetry, a driver restart and application rollback](docs/media/tour.gif)
 
-## Run in QEMU
+[Two-minute QEMU recording](docs/media/aetheros.mp4) · [Architecture](docs/architecture.md) · [Benchmark data](docs/benchmarks/README.md) · [Desktop guide](docs/desktop.md)
 
-On an x86-64 machine with Docker, run this from the repository root.
+## Run the desktop
+
+On x86-64 Ubuntu 24.04 or newer, install the build and emulation tools, then launch from the project root.
+
+```sh
+sudo apt install binutils ca-certificates clang cmake gcc libc6-dev lld make nasm ninja-build ovmf python3 qemu-system-x86 qemu-system-gui xorriso
+make desktop
+```
+
+A prebuilt bundle is available as **aetheros-x86_64** on successful [Boot workflow runs](https://github.com/abhicodesnow/AetherOS/actions/workflows/boot.yml). Unzip the artifact, extract `AetherOS-x86_64.tar.gz`, and run the following from the extracted directory. This path only needs Python 3.10+, QEMU with GTK and OVMF.
+
+```sh
+sha256sum -c SHA256SUMS
+python3 tools/qemu.py --desktop
+```
+
+For a terminal session, use `make run` or build and launch with Docker in one command.
 
 ```sh
 docker build -t aetheros . && docker run --rm -it --network none aetheros
 ```
 
-The first build downloads the toolchain and a checksum-pinned Limine archive. The guest runs with 256 MiB of RAM and no network device. A successful boot looks like this, with memory and addresses varying by machine.
+The initial build fetches checksum-pinned Limine and stb_truetype sources. The default launcher boots a q35 guest with OVMF, two CPUs, 256 MiB of RAM and no network adapter. The first launch copies a FAT32 volume to `state/aether.img`. Use `python3 tools/qemu.py --disposable` for a temporary disk. Docker with `--rm` discards the guest disk on exit. Press **Ctrl+C** in the terminal to stop QEMU.
 
-```text
-AetherOS | x86_64
-[boot] UEFI64 HHDM=0xffff800000000000 usable_MiB=248
-[cpu] GDT TSS IDT=256
-[mm] W^X NX WP SMEP SMAP
-[acpi] MADT ioapics=1 lapic=0x00000000fee00000
-[smp] CPUs online=2
-[timer] LAPIC ticks=3
-[ready] bootstrap CPU online
-[driver] VirtIO block online
-[vfs] mounted /disk FAT32 and /ram RamFS
-[wasm] missing import capability denied
-Hello from WebAssembly on AetherOS!
-[desktop] ready
-```
+## Try a recovery
 
-Type `help` in the serial console after startup. Press **Ctrl+C** to stop QEMU.
+1. Type `ps | where cpu=0 | sort pid` in AetherShell. The pipeline filters structured task records. **F12** toggles the telemetry panel.
+2. Run `fault disk`. Watch the recovery banner, then type `run` to read and execute the module through the replacement driver.
+3. Enter `intent take a snapshot`. Check the preview, then type `yes`. This phrase works offline. The optional [local model bridge](docs/desktop.md#intents) accepts only a small set of commands.
+4. Press **Tab** and click **Increment**. The runtime draws a new Julia set into shared memory. Click **Rewind** to restore the prior image.
+5. Return to the terminal and enter `snapshot`, `increment`, then `crash` on separate lines. The kernel restores the saved registers and private pages. The terminal history survives.
 
-### Native build on Ubuntu 24.04 or newer
+## How it works
 
-```sh
-sudo apt install binutils ca-certificates clang cmake gcc libc6-dev lld make nasm ninja-build ovmf python3 qemu-system-x86 qemu-system-gui xorriso
-make run
-```
-
-| Command | Result |
+| Layer | Implementation |
 | --- | --- |
-| `make` | Build `build/kernel.elf` with debug symbols and the hybrid `build/aether.iso` |
-| `make desktop` | Open the spatial desktop with keyboard and mouse input |
-| `make run` | Start QEMU with OVMF and serial output in the terminal |
-| `make test` | Boot integration guests, check diagnostics and symbolize fault traces |
-| `make bench` | Measure snapshots and IPC, saving `build/memory.csv` and `build/ipc.csv` |
-| `make debug` | Pause QEMU at reset with GDB listening on 127.0.0.1 port 1234 |
-| `make clean` | Remove build outputs and the downloaded Limine source |
+| Boot and CPU | [Limine handoff](kernel/main.cpp), per-core GDT and TSS, exception stacks, ACPI, local APIC timers and I/O APIC routing |
+| Memory | [Four-level paging](kernel/mm/space.cpp), frame reference counts, slab allocation, W^X and copy-on-write checkpoints |
+| Scheduling | [Per-core priority queues](kernel/sched/scheduler.cpp), timer preemption, isolated ELF mappings and SYSCALL/SYSRET |
+| Communication | [Capability tables](kernel/cap/space.hpp), attenuated grants, revocation, [64-byte register messages](kernel/ipc/endpoint.hpp) and shared rings |
+| Services | [Ring 3 drivers](servers), RamFS, FAT32 and a [bounded WebAssembly interpreter](userspace/wasm/interpreter.cpp) with an explicit console import |
+| Desktop | [Software compositor](servers/compositor), two workspaces, floating telemetry, shared surfaces and [AetherShell](userspace/shell.cpp) |
 
-Software emulation works without KVM. To use hardware acceleration on a supported host, run `AETHER_ACCEL=kvm make run`. Set `OVMF_DIR` if the firmware directory containing `OVMF_CODE_4M.fd` and `OVMF_VARS_4M.fd` differs from `/usr/share/OVMF`.
+Read [From reset to rollback](docs/architecture.md) for the design tradeoffs, [the syscall ABI](docs/syscalls.md) for the interface, and [verification coverage](docs/verification.md) for the supported scope.
 
-To debug after `make debug`, use a second terminal.
+## Test and measure
+
+| Command | Output |
+| --- | --- |
+| `make` | Hybrid BIOS/UEFI ISO, seed disk and kernel and userspace ELF files in `build/` |
+| `make test` | Host tests, guest boot and exception tests, disk recovery and automated desktop sessions |
+| `make bench` | Memory, checkpoint, IPC, frame and boot CSVs plus two SVG charts |
+| `make demo` | Record a disposable guest into `docs/media/` using FFmpeg |
+| `make package` | ISO, disk, launcher, symbols, documentation and checksums in `build/AetherOS-x86_64.tar.gz` |
+| `make debug` | Pause at reset and listen for GDB on loopback port 1234 |
+
+For a containerized test run, use `docker run --rm --network none aetheros make test`. A failed exit code, unexpected guest reset, timeout or missing serial assertion fails the suite. The deliberate kernel faults produce register dumps and backtraces resolved with `addr2line`. To attach after `make debug`, run the following in another terminal.
 
 ```sh
 gdb build/kernel.elf -ex 'target remote :1234' -ex 'hbreak kernel_main' -ex continue
 ```
 
-## Verify the kernel
+Set `AETHER_CPUS` to 1–8 or `OVMF_DIR` to the directory containing the 4 MiB firmware pair. The default accelerator is TCG. On a host exposing `/dev/kvm`, use `AETHER_ACCEL=kvm make bench`.
 
-Run `make test` locally or `docker run --rm --network none aetheros make test` after building the image. Each test boots a fresh VM. The host checks both the serial log and QEMU exit status. An unexpected reset, hang or panic fails the suite.
+## Scope
 
-| Guest | What the test checks |
-| --- | --- |
-| UEFI and BIOS | Firmware type, higher-half direct map, descriptor tables, ACPI discovery and at least three timer interrupts |
-| Storage | Restart a faulted disk driver, check FAT32 and RamFS, then execute the compiled WASM demo |
-| Userspace | SMP, preemption, capabilities, shared memory, IPC, rollback, NX and read-only code |
-| Memory | Slab stress, COW write fault, snapshot rollback and frame accounting |
-| Divide error | Executing integer division by zero enters vector 0 |
-| Page fault | Reading an unmapped null page enters vector 14 with CR2 equal to zero |
-| General protection | Loading an invalid data segment produces vector 13 and the expected selector error code |
-| Double fault | A fault during exception delivery enters vector 8 on the dedicated IST1 stack |
-
-Test images select a fault using the Limine command line. The normal ISO boots without a test argument. Kernel panic output includes saved registers and a bounded frame-pointer walk. The host resolves those addresses against the matching ELF with `addr2line`. See `build/UEFI64-page.log` for a complete example after a native test run.
-
-## Architecture and next steps
-
-[Why Limine and a higher-half kernel?](docs/decisions/001-boot.md)
-
-- [Storage and runtime services](docs/services.md) describe the persistent disk, filesystem and WASM profile.
-- [System calls](docs/syscalls.md) define the userspace ABI and [capability model](docs/decisions/003-capabilities.md).
-- [Boot entry](kernel/arch/x86_64/entry.asm) establishes the bootstrap stack and provides 256 interrupt stubs.
-- [Kernel initialization](kernel/main.cpp) checks Limine responses and reports usable memory.
-- [Descriptor tables](kernel/arch/x86_64/interrupts.cpp) define kernel and user segments, a bootstrap TSS and the double-fault stack.
-- [Interrupt controllers](kernel/arch/x86_64/apic.cpp) validate ACPI tables, mask legacy interrupts and calibrate the local APIC timer against the PIT.
-
-The current target is QEMU q35 with two CPUs by default (set `AETHER_CPUS` to select 1–8), xAPIC and ACPI tables below 4 GiB. The input service owns the PS/2 lines and acknowledges delivery through a capability. VirtIO queues use polling. See [frame ownership and copy-on-write](docs/decisions/002-memory.md) for address-space and allocator invariants.
+The reference platform is QEMU q35 with xAPIC and legacy VirtIO PCI devices. The standalone ISO runs the embedded application from RAM. The bundled launcher adds persistent storage and the intent channel. The FAT32 and WASM profiles are [intentionally limited](docs/services.md). Checkpoints cover process-private state. Device writes and shared buffers remain live. DMA drivers require trust because the kernel lacks an IOMMU. Physical hardware support is unverified.
 
 ## License
 
-AetherOS uses the [MIT license](LICENSE). The ISO includes Limine's separate license in `/boot/limine/LICENSE`.
+AetherOS uses the [MIT license](LICENSE). The ISO includes Limine's license at `/boot/limine/LICENSE`. The [Space Grotesk](assets/SpaceGrotesk-OFL.txt) and [JetBrains Mono](assets/JetBrainsMono-OFL.txt) font licenses are bundled separately.

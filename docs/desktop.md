@@ -17,6 +17,7 @@ Run `make desktop` to open the graphical console in QEMU with GTK. The guest req
 | `rewind` or `rewind 1` | Restore the newest or the first retained checkpoint |
 | `crash` | Trigger an invalid instruction in the runtime and recover from a saved checkpoint |
 | `fault disk` | Request a controlled driver fault while the queue is idle. Run `run` afterward to verify a fresh read |
+| `fault input`, `fault serial`, `fault wasm` | Inject an instruction fetch fault into a sleeping service. The runtime prefers a saved checkpoint when available |
 | `bench frames` | Record full redraw and dirty-rectangle timings to the serial log |
 | `clear`, `help` | Clear the terminal or display commands |
 
