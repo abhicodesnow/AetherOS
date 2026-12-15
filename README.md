@@ -32,9 +32,11 @@ The initial build fetches checksum-pinned Limine and stb_truetype sources. The d
 
 ## Explore the desktop
 
-Click a home screen icon or open **Applications** to see all twelve apps. The dock shows a dot under each open app. Click the active app to minimize it, or click **Desktop** to put all the windows away. **Super + Space** searches apps and shell commands. **Super + Tab** shows previews of your open windows, including minimized apps.
+Click a shortcut or open **Apps** for all twelve apps. The compass opens the same library from the dock. The other two groups hold everyday apps and system tools. Click the active app to minimize it or **Desktop** to minimize the windows on this desk.
 
-Click the clock, calendar strip or CPU and RAM meters on the right to open the related app. Use the sliders in the menu bar to change the wallpaper, enable dark mode or hide the widgets. Your choices are saved on the guest disk.
+Switch desks with **01**, **02** and **03** at the top, or press **Super + 1**, **2** or **3**. Hold Shift as well to move the active window with you. **Super + Space** searches apps and shell commands. **Super + Tab** shows previews of your open windows, including minimized apps.
+
+Click the clock, calendar strip or CPU and RAM meters on the right to open the related app. Save a WebAssembly checkpoint with **+** on the Time Travel widget. Use the sliders in the menu bar to change the wallpaper, enable dark mode or hide the widgets. Your choices are saved on the guest disk.
 
 | Everyday apps | System apps |
 | --- | --- |

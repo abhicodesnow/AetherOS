@@ -46,7 +46,7 @@ def script():
     click(7, 423, 280)
     for i, c in enumerate("aetheros project ideas"):
         key(8+i*.16, "spc" if c==" " else c)
-    key(14, "esc")
+    key(13, "meta_l-2")
     click(16, 62, 205)
     for i, c in enumerate(["4", "2", "shift-8", "2", "ret"]):
         key(17+i*.38, c)
@@ -74,7 +74,9 @@ def script():
         click(74 + 4*i, 483 + i*150, 589)
     key(85, "tab")
     command(86, "crash")
-    key(90, "tab")
+    key(89.5, "meta_l-1")
+    key(91.5, "meta_l-2")
+    key(92, "tab")
     key(94, "tab")
     key(96, "meta_l-spc")
     for i, c in enumerate("memory"):
@@ -123,7 +125,7 @@ def record():
             encoder.stdin.close()
             if encoder.wait():
                 raise RuntimeError("Video encoding failed")
-        for marker in ("[notes] saved", "[open] Kernel", "[open] Processes", "[open] Drivers",
+        for marker in ("[desk] 2", "[desk] 1", "[notes] saved", "[open] Kernel", "[open] Processes", "[open] Drivers",
                        "[open] IPC Flow", "[open] Settings", "[supervisor] disk restarted", "Snapshot saved. Counter = 2",
                        "State restored. Counter = 2", "State restored. Counter = 1",
                        "Preview  memory", "frames   "):

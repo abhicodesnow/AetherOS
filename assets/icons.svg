@@ -11,8 +11,6 @@
 <linearGradient id="g9" x2="20%" y2="100%"><stop stop-color="#bc8afe"/><stop offset="1" stop-color="#7231d8"/></linearGradient>
 <linearGradient id="g10" x2="20%" y2="100%"><stop stop-color="#627afc"/><stop offset="1" stop-color="#4428b6"/></linearGradient>
 <linearGradient id="g11" x2="20%" y2="100%"><stop stop-color="#ff9764"/><stop offset="1" stop-color="#ec3b52"/></linearGradient>
-<linearGradient id="g12" x2="20%" y2="100%"><stop stop-color="#fafcff"/><stop offset="1" stop-color="#ccd7eb"/></linearGradient>
-<linearGradient id="g13" x2="20%" y2="100%"><stop stop-color="#486eff"/><stop offset="1" stop-color="#3746bb"/></linearGradient>
 </defs>
 <!-- Notes -->
 <g transform="translate(0 0)" stroke-linecap="round" stroke-linejoin="round">
@@ -127,16 +125,17 @@
 <path d="M26 46h68v9a34 34 0 0 1-68 0Z" fill="#fff9ea"/><path d="M24 47h72" stroke="white" stroke-width="9"/></g>
 <use xlink:href="#shape" fill="none" stroke="white" stroke-opacity=".42" stroke-width="2"/>
 </g>
-<!-- Applications -->
-<g transform="translate(0 1536)" stroke-linecap="round" stroke-linejoin="round">
-<use xlink:href="#shape" fill="url(#g12)"/>
-<g clip-path="url(#clip)"><rect x="24" y="24" width="22" height="22" rx="7" fill="#ff765e"/><rect x="53" y="24" width="22" height="22" rx="7" fill="#feba2c"/><rect x="82" y="24" width="22" height="22" rx="7" fill="#44b99c"/><rect x="24" y="53" width="22" height="22" rx="7" fill="#6f75ec"/><rect x="53" y="53" width="22" height="22" rx="7" fill="#3092ef"/><rect x="82" y="53" width="22" height="22" rx="7" fill="#fd5d87"/><rect x="24" y="82" width="22" height="22" rx="7" fill="#54cad1"/><rect x="53" y="82" width="22" height="22" rx="7" fill="#8d4ad6"/><rect x="82" y="82" width="22" height="22" rx="7" fill="#3c5176"/></g>
-<use xlink:href="#shape" fill="none" stroke="white" stroke-opacity=".42" stroke-width="2"/>
+<!-- A four-part compass opens the app library. -->
+<g transform="translate(0 1536)">
+<path d="M64 10 87 39 64 57 41 39Z" fill="#ffbd85"/>
+<path d="M118 64 89 87 71 64 89 41Z" fill="#f7faff"/>
+<path d="M64 118 41 89 64 71 87 89Z" fill="#8be8df"/>
+<path d="M10 64 39 41 57 64 39 87Z" fill="#f7faff"/>
 </g>
-<!-- Aether -->
-<g transform="translate(0 1664)" stroke-linecap="round" stroke-linejoin="round">
-<use xlink:href="#shape" fill="url(#g13)"/>
-<g clip-path="url(#clip)"><path d="M15 91L59 22Q64 14 69 22L113 91H92L64 50L36 91Z" fill="#ffffff"/><path d="M42 103l22-34 22 34-22-9Z" fill="#69efff"/></g>
-<use xlink:href="#shape" fill="none" stroke="white" stroke-opacity=".42" stroke-width="2"/>
+<!-- Aether summit -->
+<g transform="translate(0 1664)">
+<circle cx="89" cy="36" r="20" fill="#ffb477"/>
+<path d="M0 104 48 21 84 84 98 60 126 104 105 104 98 92 91 104 74 104 48 58 21 104Z" fill="#f6fbff"/>
+<path d="M33 104 48 78 63 104Z" fill="#62ebd8"/>
 </g>
 </svg>

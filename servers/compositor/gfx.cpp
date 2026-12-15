@@ -8,7 +8,7 @@ namespace {
 constexpr int max_w = 1440, max_h = 900;
 [[gnu::section(".pixels")]] alignas(64) Color previous[max_w * max_h];
 [[gnu::section(".pixels")]] alignas(64) Color panes[max_w * max_h];
-[[gnu::section(".pixels")]] alignas(64) Color background[max_w * max_h], surface[max_w * max_h];
+[[gnu::section(".pixels")]] alignas(64) Color underlay[max_w * max_h], surface[max_w * max_h];
 [[gnu::section(".pixels")]] alignas(64) Color reduced[max_w * max_h / 16], horizontal[max_w * max_h / 16];
 abi::Screen screen;
 Rect regions[32];
@@ -136,15 +136,36 @@ void capture(Rect r, Color* out, int w, int h) {
     }
 }
 
-void bitmap(Rect dest, const uint32_t* data, int stride, int rows) {
-    for (int y=0; y<dest.h; ++y) {
-        const auto* row = data + (y * rows / dest.h) * stride;
-        for (int x=0; x<dest.w; ++x) pixel(dest.x+x, dest.y+y, row[x * stride / dest.w],255);
+void bitmap_region(Rect dest, const uint32_t* data, int stride, int rows, Rect region) {
+    int x1=max(dest.x,region.x), x2=min(dest.right(),region.right());
+    int y1=max(dest.y,region.y), y2=min(dest.bottom(),region.bottom());
+    for (int y=y1; y<y2; ++y) {
+        const auto* row = data + ((y-dest.y) * rows / dest.h) * stride;
+        for (int x=x1;x<x2;++x) pixel(x,y,row[(x-dest.x)*stride/dest.w],255);
     }
 }
+void bitmap(Rect dest, const uint32_t* data, int stride, int rows) {
+    bitmap_region(dest,data,stride,rows,dest);
+}
 
+// Resample each common icon size once. Store straight alpha so a cached
+// icon can be reused over the wallpaper, launcher and tinted dock.
+struct Raster {
+    int size;
+    Color pixels[64*64];
+};
+[[gnu::section(".pixels")]] static Raster rasters[14][5];
 void icon(int index, int x, int y, int size) {
-    if (unsigned(index) >= 14) return;
+    if (unsigned(index) >= 14 || size<=0 || size>80) return;
+    int slot=size==50?0:size<=32?1:size==58?2:size==60?3:4;
+    auto& cache=rasters[index][slot];
+    if (cache.size==size) {
+        for (int j=0;j<size;++j) for (int i=0;i<size;++i) {
+            auto p=cache.pixels[j*size+i];
+            pixel(x+i,y+j,p&0xffffff,p>>24);
+        }
+        return;
+    }
     const auto* src = icons + index*128*128;
     const int samples = size < 33 ? 4 : 2;
     const int step = 128*256/(size*samples);
@@ -162,25 +183,29 @@ void icon(int index, int x, int y, int size) {
                 }
             }
             unsigned n = samples*samples;
-            if (a) pixel(x+i,y+j, (r/n)<<16 | (g/n)<<8 | b/n, a/n);
+            Color rgb=(r/n)<<16 | (g/n)<<8 | b/n;
+            if (size<=64) cache.pixels[j*size+i]=rgb | (a/n)<<24;
+            if (a) pixel(x+i,y+j,rgb,a/n);
         }
     }
+    if (size<=64) cache.size=size;
 }
 
 void glass(Rect r, int radius, Color tint, int opacity) {
     rounded(r, radius, tint, opacity, 0xffffff, 115, true);
 }
 
-void shadow(Rect r, int radius) {
+void shadow(Rect r, int radius, int lower, int upper) {
     // Skip the opaque interior. Only the penumbra and rounded corners show.
     int left=r.x+radius, right=r.right()-radius-1;
     int top=r.y+radius+7, bottom=r.bottom()-radius+6;
-    for (int y=max(0,r.y-11);y<min(height,r.bottom()+25);++y) {
+    for (int y=max(lower,r.y-11);y<min(min(height,upper),r.bottom()+25);++y) {
         int dy=max(0,max(top-y,y-bottom));
         for (int x=max(0,r.x-18);x<min(width,r.right()+18);++x) {
             if (x==left && !dy && right>left) x=right;
             int dx=max(0,max(left-x,x-right));
-            int fade=clamp(radius+18-int(__builtin_sqrtf(float(dx*dx+dy*dy))),0,21);
+            int distance=dx && dy ? int(__builtin_sqrtf(float(dx*dx+dy*dy))) : dx+dy;
+            int fade=clamp(radius+18-distance,0,21);
             pixel(x,y,0x101628,fade*fade/4);
         }
     }
@@ -194,7 +219,7 @@ void backdrop(int style) {
             if (style != 1) {
                 auto rgb = landscape(x*1280/width,y*800/height);
                 if (style == 2) rgb = blend(rgb,0x182756,144);
-                background[y*width+x] = rgb;
+                surface[y*width+x] = rgb;
                 if (!(x%4) && !(y%4)) reduced[(y/4)*(width/4)+x/4] = rgb;
                 continue;
             }
@@ -214,19 +239,37 @@ void backdrop(int style) {
             rgb = blend(rgb, 0xa4ecff, glow(d, .0013f, 189));
             rgb = blend(rgb, 0x8f7cff, glow(band, .028f, 50));
             rgb = blend(rgb, 0xffffff, seed & 3);
-            background[y*width+x] = rgb;
+            surface[y*width+x] = rgb;
             if (!(x%4) && !(y%4)) reduced[(y/4)*(width/4)+x/4] = rgb;
         }
     }
     blur();
-    restore({0,0,width,height});
 }
-void restore(Rect area) {
-    auto r = clip(area);
-    if (r.w <= 0) return;
-    for (int y = r.y; y < r.bottom(); ++y) {
-        unsigned i = y*width + r.x;
-        __builtin_memcpy(surface+i, background+i, 4*r.w);
+
+// The two scratch buffers have disjoint lifetimes. The desktop layer holds
+// either the strip beneath the dock or the scene behind a dragged window.
+// A drag cancels any fade before reusing its source as the moving sprite.
+static void copy_rect(Color* dest, const Color* src, Rect area) {
+    auto r=clip(area);
+    if (r.w<=0 || r.h<=0) return;
+    for (int y=r.y;y<r.bottom();++y) {
+        int offset=y*width+r.x;
+        __builtin_memcpy(dest+offset,src+offset,r.w*4);
+    }
+}
+void remember_layer(Rect area) { copy_rect(underlay,surface,area); }
+void repaint_layer(Rect area) { copy_rect(surface,underlay,area); }
+void remember_window(Rect r) {
+    for (int y=0;y<r.h;y++)
+        __builtin_memcpy(previous+y*r.w,surface+(r.y+y)*width+r.x,r.w*4);
+}
+void move_window(Rect r) {
+    // Skip the transparent corners of the 15px radius frame.
+    constexpr int inset[]={15,10,8,6,5,4,3,3,2,2,1,1,1,1,1};
+    for (int y=0;y<r.h;y++) {
+        int d=min(y,r.h-1-y);
+        int pad=d<15?inset[d]:0;
+        __builtin_memcpy(surface+(r.y+y)*width+r.x+pad,previous+y*r.w+pad,(r.w-2*pad)*4);
     }
 }
 
@@ -290,6 +333,14 @@ void right(int x, int y, const char* s, Font f, Color c) {
 void damage(Rect r) {
     r = clip(r);
     if (r.w <= 0 || r.h <= 0) return;
+    if (r.w==width && r.h==height) count=0;
+    if (count) {
+        auto& last=regions[count-1];
+        if (last.x<=r.x && last.y<=r.y && last.right()>=r.right() && last.bottom()>=r.bottom()) return;
+        int x=min(last.x,r.x),y=min(last.y,r.y);
+        int w=max(last.right(),r.right())-x,h=max(last.bottom(),r.bottom())-y;
+        if (w*h<=last.w*last.h+r.w*r.h) { last={x,y,w,h}; return; }
+    }
     if (count == 32) { count = 1; regions[0] = {0,0,width,height}; }
     else regions[count++] = r;
 }
@@ -363,12 +414,14 @@ static void animate(Color* vram) {
 }
 
 void cursor(int x, int y) {
-    damage(mouse);
+    // A burst of PS/2 packets has only one previously presented cursor.
     mouse.x = x;
     mouse.y = y;
-    damage(mouse);
 }
 void present() {
+    static Rect last_mouse{-30,-30,17,23};
+    damage(last_mouse);
+    last_mouse=mouse;
     Color saved[23][17];
     auto r = clip(mouse);
     if (r.w > 0 && r.h > 0) {
@@ -388,7 +441,13 @@ void present() {
         for (int y = r.y; y < r.bottom(); ++y) {
             auto* dest = vram + y*(screen.pitch/4) + r.x;
             auto* source = surface + y*width + r.x;
-            __builtin_memcpy(dest, source, r.w*4);
+            // Never flash the fully opaque end frame before blending it.
+            if (fading() && y>=fade_area.y && y<fade_area.bottom() &&
+                r.x<fade_area.right() && r.right()>fade_area.x) {
+                if (r.x<fade_area.x) __builtin_memcpy(dest,source,(fade_area.x-r.x)*4);
+                int skip=fade_area.right()-r.x;
+                if (skip<r.w) __builtin_memcpy(dest+skip,source+skip,(r.w-skip)*4);
+            } else __builtin_memcpy(dest,source,r.w*4);
         }
     }
     if (fading()) animate(vram);

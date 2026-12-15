@@ -48,6 +48,7 @@ unsigned translate(unsigned raw) {
     if (down && key == 15 && super) return overview_key;
     if (key == 42 || key == 54) shift = down;
     if (!down) return 0;
+    if (super && key>=2 && key<=4) return (shift?send_desk_key:desk_key)+key-2;
     if (key == 88) return hud_key;
     if (key == 57 && super) return launcher_key;
     if (key >= sizeof(plain) - 1) return 0;

@@ -68,6 +68,15 @@ def desktop():
                              round(elapsed * 1000), restart, 120, duration])
             print(f"Kernel entry {guest.kernel_entry:.3f}s, prompt {guest.prompt:.3f}s, "
                   f"paced cursor {120000000 / duration:.2f} FPS")
+        with (BUILD / "motion.csv").open("w", newline="") as output:
+            writer = csv.writer(output)
+            writer.writerow(["mode", "p50_ns", "p95_ns", "p99_ns"])
+            rows = re.findall(r"\[motion\] (drag|dock) p50_ns=(\d+) p95_ns=(\d+) p99_ns=(\d+)", log)
+            if [row[0] for row in rows] != ["drag", "dock"]:
+                raise RuntimeError("Missing interaction samples")
+            for row in rows:
+                writer.writerow(row)
+                print(f"{row[0]} p50/p95/p99 (ns): {', '.join(row[1:])}")
         with (BUILD / "frames.csv").open("w", newline="") as output:
             writer = csv.writer(output)
             writer.writerow(["mode", "p50_ns", "p95_ns", "p99_ns"])

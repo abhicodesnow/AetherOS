@@ -2,7 +2,7 @@
 
 Run `make desktop` to open the graphical console in QEMU with GTK. The guest requests a 1280 by 800, 32-bit RGB framebuffer. The compositor also accepts 960 by 640 through 1440 by 900. Use `make run` to send commands over COM1 in a terminal. Press Enter after a command. Serial input is echoed as a complete line.
 
-![AetherOS home screen with twelve shortcuts and a centered dock](media/desktop.png)
+![AetherOS home screen with three desks, a grouped dock and a live Time Travel widget](media/desktop.png)
 
 ## Make the desktop yours
 
@@ -12,11 +12,17 @@ Click the sliders in the menu bar or right-click empty wallpaper for **Appearanc
 
 ![Dark mode with the Appearance panel open](media/appearance.png)
 
+## Three desks
+
+Use the three numbered buttons at the center of the top bar to group open windows. Each button shows an empty, single-window or multi-window layout. **Desktop** minimizes all windows on the current desk. Switching desks preserves each stack and its window positions for the session.
+
+The three desks share a single instance of each app. An amber dock dot marks an app on another desk. Click it to return there. A white dot means the app belongs to this desk. A mint line marks the focused app. The window overview spans all three desks.
+
 ## Open and arrange apps
 
-Single-click an icon to open its window. **Applications** and the multicolor grid on the dock show every app. Start typing in the launcher to narrow the results. Select with the arrow keys and Enter. An unmatched request opens a preview in Terminal through the intent bridge.
+Single-click an icon to open its window. **Apps** and the four-point compass on the dock show every app. Start typing in the launcher to narrow the results. Select with the arrow keys and Enter. An unmatched request opens a preview in Terminal through the intent bridge.
 
-Drag a title bar to move a window. Use the three buttons on its right to minimize, maximize or restore, and close. Drag to the top edge to maximize. At 1280 pixels wide or above, drag to either side to tile two windows. The active app is named on the menu bar. Click **Desktop** to minimize all windows. Click a dock icon to bring a window back. A dot marks each open app. Rest the pointer on a running app in the dock for a preview.
+Drag a title bar to move a window. Use the three buttons on its right to minimize, maximize or restore, and close. Drag to the top edge to maximize. At 1280 pixels wide or above, drag to either side to tile two windows. The top bar names the active app when there is room. Click **Desktop** to minimize all windows. Click a dock icon to bring a window back. Rest the pointer on a running app in the dock for a preview.
 
 Click the overlapping rectangles in the menu bar to see all open windows. The thumbnails show the last captured window contents, including minimized apps. Select one with the mouse or arrows and Enter. Escape returns to your previous window.
 
@@ -26,6 +32,8 @@ Click the overlapping rectangles in the menu bar to see all open windows. The th
 | --- | --- |
 | Super + Space | Open search. The menu bar magnifier works if the host intercepts this shortcut |
 | Alt + Tab | Cycle through recent apps. Release Alt to activate the selection |
+| Super + 1, 2 or 3 | Switch to a desk |
+| Super + Shift + 1, 2 or 3 | Move the active window to that desk and follow it |
 | Super + Tab | Open or dismiss the window overview |
 | Super + Left or Right | Snap the active window to that side. Repeat to restore |
 | Escape | Dismiss the launcher or minimize the active window |
@@ -48,6 +56,8 @@ Click the overlapping rectangles in the menu bar to see all open windows. The th
 
 Open **Kernel** for per-core load, physical memory, uptime and copy-on-write counts. When snapped or maximized at the default resolution, it also shows service, message and restart totals. Its buttons open **Processes** and **IPC Flow**. Click **All cores** to cycle through individual cores. In IPC Flow, **Reload demo** requests a fresh module read. **Drivers** lists service availability and requires a second click to run a controlled fault. A notification reports recovery time.
 
+On the desktop, **+** in the Time Travel widget saves a checkpoint. Each diamond represents one of four checkpoint slots. The value at the right tracks the WebAssembly counter. Click the rest of the widget to inspect or restore checkpoints. All desks share the runtime and its history.
+
 **Time Travel** shows a Julia set painted by the WebAssembly runtime. Select Snapshot, Increment and Rewind to watch its state change and return. These controls use the same commands as **Terminal**.
 
 ## AetherShell
@@ -64,7 +74,7 @@ Open **Kernel** for per-core load, physical memory, uptime and copy-on-write cou
 | `crash` | Trigger an invalid instruction in the runtime and recover from a saved checkpoint |
 | `fault disk` | Request a controlled driver fault while the queue is idle. Run `run` afterward to verify a fresh read |
 | `fault input`, `fault serial`, `fault wasm` | Inject an instruction fetch fault into a sleeping service. The runtime prefers a saved checkpoint when available |
-| `bench frames` | Record full redraw and dirty-rectangle timings to the serial log |
+| `bench frames` | Record drag, dock, full redraw and cursor timings to the serial log |
 | `clear`, `help` | Clear the terminal or display commands |
 
 Four snapshots are retained. The timeline numbers them from oldest to newest. Click a checkpoint to rewind. Restoring a checkpoint consumes that checkpoint and discards newer history. The console and shared session state stay live.
@@ -81,6 +91,6 @@ The host bridge accepts bounded, framed messages from the VirtIO console. Its ou
 
 The runtime publishes double-buffered 320 by 160 pixel surfaces through shared frames. Its capability allows writing, while the compositor receives a read-only grant and checks the producer sequence when sampling a frame. The WASM module owns the counter and the native C++ runtime paints the fractal from its exported value. A rewind restores WASM linear memory and calls the getter again. The module also demonstrates a capability-gated console import.
 
-The Ring 3 compositor renders into RAM. It caches the wallpaper and shortcuts, samples a blurred background for the menu bar and dock, and repaints damaged cursor regions on plain pointer motion. Window and control changes trigger a full composition pass. The CPU graph samples scheduler ticks in user mode. The memory grid samples 128 groups of 64 physical frames, with violet marking shared groups. IPC counters reflect successful rendezvous on the disk and filesystem endpoints.
+The Ring 3 compositor renders into RAM. It caches the wallpaper, shortcuts and icon rasters. The widgets sample a blurred backdrop. Moving the cursor, dragging a window, drawing a stroke and hovering over the dock each have a dedicated partial repaint path. Changes to the window stack trigger a full composition pass. The CPU graph samples scheduler ticks in user mode. The memory grid samples 128 groups of 64 physical frames, with violet marking shared groups. IPC counters reflect successful rendezvous on the disk and filesystem endpoints.
 
 The atlas builder uses [stb_truetype](https://github.com/nothings/stb) on the host to rasterize trusted project fonts. Space Grotesk and JetBrains Mono are bundled under their respective SIL Open Font Licenses in the assets directory.

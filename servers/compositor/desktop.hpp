@@ -79,6 +79,9 @@ inline Color highlight() {
     return ((accent>>1)&0x7f7f7f)+0x808080;
 }
 Rect widget_area();
+Rect timeline_area();
+Rect checkpoint_button();
+void paint_timeline(bool over,bool add);
 App widget_target();
 void paint_widgets(App over);
 void wallpaper_preview(Rect r,int style);

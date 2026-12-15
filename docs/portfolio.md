@@ -12,7 +12,7 @@ The [benchmark notebook](benchmarks/README.md) ties the numbers to a specific re
 
 | Time | Action | What to point out |
 | --- | --- | --- |
-| 0–20 s | Open Applications, write a note and use Calculator | The guest handles keyboard and pointer input. Notes saves through the guest filesystem. |
+| 0–20 s | Open Apps, write a note and use Calculator on desk 02 | The guest handles keyboard and pointer input. Notes saves through the guest filesystem. |
 | 20–42 s | Open Kernel, Processes, IPC Flow and Drivers | The compositor samples live kernel counters. Each driver has its own address space. |
 | 42–60 s | Filter processes in Terminal, run `fault disk`, then `run` | A successful read proves the replacement driver can do work. |
 | 60–90 s | Confirm a snapshot, increment, open Time Travel and restore a checkpoint | The runtime repaints the Julia set from the restored counter. A crash restores the earlier snapshot. |

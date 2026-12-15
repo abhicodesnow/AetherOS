@@ -327,8 +327,19 @@ bool sketch_move(Rect r,bool start) {
     int dx=x-p.last_x,dy=y-p.last_y;
     int n=max(1,max(max(dx,-dx),max(dy,-dy)));
     for (int i=0;i<=n;++i) p.brush(p.last_x+i*dx/n,p.last_y+i*dy/n);
+    if (!dirty && !start) {
+        // Cover both brush footprints and the segment between them, including
+        // fractional pixels at the edge of a scaled canvas.
+        int pad=3+p.size*4;
+        int left=b.x+max(0,min(p.last_x,x)-pad)*b.w/cw;
+        int top=b.y+max(0,min(p.last_y,y)-pad)*b.h/ch;
+        int right=b.x+(min(cw,max(p.last_x,x)+pad)*b.w+cw-1)/cw;
+        int bottom=b.y+(min(ch,max(p.last_y,y)+pad)*b.h+ch-1)/ch;
+        Rect patch{left,top,right-left,bottom-top};
+        bitmap_region(b,p.pixels,cw,ch,patch);
+        damage(patch);
+    } else dirty=true;
     p.last_x=x; p.last_y=y;
-    dirty=true;
     return true;
 }
 void utility_key(App app,unsigned key) {

@@ -276,6 +276,50 @@ def check_controls(guest):
     if with_widgets == region(guest.screen("without-widgets"), 1028, 72, 180, 122):
         raise RuntimeError("Widget toggle did not change the desktop")
     print("PASS restored appearance, widget actions, overview and Alt+Tab")
+    guest.click(1061, 18)
+    guest.wait("[desktop] appearance saved", guest.click(1137, 256))
+    guest.keys("esc")
+    check_motion(guest)
+
+
+def check_motion(guest):
+    guest.wait("[desk] 2", guest.click(640, 16))
+    empty = guest.screen("desk-empty")
+    guest.wait("[open] Calculator", guest.click(62, 205))
+    guest.keys("7 2")
+    guest.move(604, 162)
+    guest.hmp("mouse_button 1")
+    time.sleep(.25)
+    guest.move(723, 203)
+    guest.screen("mid-drag")
+    guest.move(864, 242)
+    moved = guest.screen("dragged")
+    guest.hmp("mouse_button 0")
+    settled = guest.screen("released")
+    # The original bounds must be clean even before releasing the pointer.
+    if region(moved, 480, 165, 181, 344) != region(empty, 480, 165, 181, 344):
+        raise RuntimeError("Drag left a trail across the wallpaper")
+    def keypad(frame):
+        return region(frame, 750, 304, 278, 310)
+    if keypad(moved) != keypad(settled) or keypad(moved) == keypad(empty):
+        raise RuntimeError("Dragged window did not match the final redraw")
+    offset = guest.log.stat().st_size
+    guest.keys("meta_l-shift-3")
+    guest.wait("[desk] 3", offset)
+    guest.keys("meta_l-2")
+    # Compare a region below the widgets, outside the old window shadow.
+    other = guest.screen("desk-two")
+    if region(other, 750, 393, 245, 165) != region(empty, 750, 393, 245, 165):
+        raise RuntimeError("Moved window is still present on the previous desk")
+    guest.keys("meta_l-3")
+    if keypad(guest.screen("desk-three")) != keypad(settled):
+        raise RuntimeError("Window contents lost across desktops")
+    guest.keys("esc")
+    guest.wait("Snapshot saved. Counter = 1", guest.click(1222, 616))
+    guest.wait("[open] Time Travel", guest.click(1080, 614))
+    guest.wait("Runtime counter = 2", guest.click(561, 565))
+    guest.wait("State restored. Counter = 1", guest.click(711, 565))
+    print("PASS drag repaint, workspace switching, transfer and desktop checkpoint")
 
 
 def check():

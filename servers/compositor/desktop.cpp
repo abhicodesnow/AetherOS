@@ -16,12 +16,18 @@ constexpr int bar=36, dock_h=72, title_h=46;
 struct Window {
     Rect frame, saved;
     bool open, maximized;
-    int side;
+    int side, owner;
 };
 Window windows[Apps];
 App stack[Apps];
 int visible;
-bool dragging, drawing, widget_refresh;
+constexpr int desks=3;
+struct Workspace { App order[Apps]; int count; };
+Workspace workspaces[desks];
+int current;
+constexpr Color sea=0x78ead9, peach=0xffbc82;
+
+bool dragging, drawing, widget_refresh, dock_refresh;
 int grab_x, grab_y;
 unsigned last_buttons;
 enum Overlay { None, Drawer, Search, Quick, Overview };
@@ -169,6 +175,30 @@ void hide(App app, bool close=false) {
     dragging=drawing=false;
     dirty=true;
 }
+void change_desk(int next) {
+    if (next<0 || next>=desks || current==next) return;
+    auto& old=workspaces[current];
+    old.count=visible;
+    for (int i=0;i<visible;++i) old.order[i]=stack[i];
+    current=next;
+    auto& dest=workspaces[current];
+    visible=dest.count;
+    for (int i=0;i<visible;++i) stack[i]=dest.order[i];
+    overlay=None;
+    dragging=drawing=false;
+    hover=-1;
+    cancel_fade();
+    dirty=true;
+    sys::print(String{}.add("[desk] ").num(current+1).add('\n').data);
+}
+void send_window(int next) {
+    if (next==current || !visible) return;
+    auto app=stack[visible-1];
+    hide(app);
+    windows[app].owner=next;
+    change_desk(next);
+    launch(app);
+}
 void home() {
     dissolve(screen());
     overlay=None;
@@ -257,42 +287,61 @@ void render_base() {
     cache_panels();
     recache=false;
 }
+Rect desk_button(int i) { return {width/2-90+60*i,4,56,28}; }
 void menubar() {
-    glass({0,0,width,bar},0,night?dark:0xf7fbff,211);
-    flat({0,bar-1,width,1},snow,115);
-    app_icon(Brand,15,6,24);
-    label(47,24,"AetherOS",body,ink);
-    flat({137,10,1,16},ink,42);
-    if (hover==100 || overlay==Drawer) box({148,4,112,28},7,accent,26);
-    label(158,23,"Applications",small,ink);
-    line(246,16,250,20,ink); line(250,20,254,16,ink);
-    if (hover==101) box({265,4,88,28},7,accent,26);
-    label(277,23,"Desktop",small,ink);
-    if (visible) {
-        flat({358,11,1,14},ink,42);
-        label(378,23,catalog[stack[visible-1]].name,small,highlight());
+    // The summit and the three numbered desks share a single horizon.
+    Color base=night?0x090f20:0x102339;
+    flat({0,0,width,bar},base);
+    flat({0,bar-1,width,1},sea,58);
+    for (int i=0;i<bar-1;++i)
+        flat({0,i,147-i/2,1},night?0x152437:0x18384a);
+    app_icon(Brand,14,1,33);
+    label(54,24,"AetherOS",body,snow);
+    if (hover==100 || overlay==Drawer) box({152,4,98,28},7,sea,36);
+    for (int i=0;i<4;i++) box({164+i%2*8,11+i/2*8,6,6},1,sea);
+    label(187,23,"Apps",small,snow);
+    line(227,16,231,20,sea); line(231,20,235,16,sea);
+    if (hover==101) box({264,4,92,28},7,sea,36);
+    box({270,12,15,11},2,sea,0,sea,255);
+    flat({274,25,7,1},sea);
+    label(293,23,"Desktop",small,snow);
+    if (visible && width>=1160) {
+        flat({368,11,1,14},snow,52);
+        label(385,23,catalog[stack[visible-1]].name,small,peach,107);
+    }
+    for (int i=0;i<desks;i++) {
+        auto b=desk_button(i);
+        bool active=i==current;
+        auto c=active?base:hover==120+i?snow:0xa3bbce;
+        box(b,7,active?sea:snow,active?255:hover==120+i?48:15);
+        int windows_here=active?visible:workspaces[i].count;
+        // A live miniature layout distinguishes occupied and empty desks.
+        box({b.x+8,12,17,12},2,c,0,c,225);
+        if (windows_here) flat({b.x+10,14,windows_here>1?6:13,8},c);
+        if (windows_here>1) flat({b.x+17,14,6,8},c,176);
+        label(b.x+31,23,String{}.num(i+1,2).data,mono_s,c);
     }
     int x=width-260;
     if (opened) {
-        if (hover==102 || overlay==Overview) box({x-56,4,36,28},7,ink,28);
-        box({x-48,10,15,11},2,ink,0,ink,255);
-        box({x-43,15,15,11},2,tile,255,ink,255);
+        if (hover==102 || overlay==Overview) box({x-56,4,36,28},7,sea,36);
+        box({x-48,10,15,11},2,snow,0,snow,255);
+        box({x-43,15,15,11},2,base,255,snow,255);
     }
-    if (hover==103 || overlay==Search) box({x-16,4,36,28},7,ink,28);
-    if (hover==104 || overlay==Quick) box({x+24,4,36,28},7,ink,28);
-    dot(x,16,7,ink); dot(x,16,5,night?dark:0xe5effb);
-    for(int k=0;k<2;++k) line(x+5,21+k,x+10,26+k,ink);
+    if (hover==103 || overlay==Search) box({x-16,4,36,28},7,sea,36);
+    if (hover==104 || overlay==Quick) box({x+24,4,36,28},7,sea,36);
+    dot(x,16,7,snow); dot(x,16,5,base);
+    for(int k=0;k<2;++k) line(x+5,21+k,x+10,26+k,snow);
     for (int i=0;i<2;++i) {
-        flat({x+32,13+9*i,18,2},ink);
-        dot(x+37+8*i,14+9*i,3,ink);
-        dot(x+37+8*i,14+9*i,1,tile);
+        flat({x+32,13+9*i,18,2},snow);
+        dot(x+37+8*i,14+9*i,3,snow);
+        dot(x+37+8*i,14+9*i,1,base);
     }
-    flat({x+68,10,1,16},ink,42);
+    flat({x+68,10,1,16},snow,54);
     String date;
     date.add(weekdays[today.weekday]).add(", ").add(months[today.month-1][0])
         .add(months[today.month-1][1]).add(months[today.month-1][2]).add(' ').num(today.day);
-    label(x+86,23,date.data,small,ink);
-    right(width-20,24,time_string(stats.epoch,false).data,body,ink);
+    label(x+86,23,date.data,small,snow);
+    right(width-20,24,time_string(stats.epoch,false).data,body,sea);
 }
 void update_dock() {
     int step=clamp(now-last_motion,1,9);
@@ -305,33 +354,55 @@ void update_dock() {
         if (target==lift[i]) continue;
         int delta=target-lift[i];
         lift[i]+=effects ? clamp(delta,-step*2,step*2) : delta;
-        dirty=true;
+        dock_refresh=true;
     }
     if (pointed && hover_time && now-hover_time>=38) {
         hover_time=0;
-        dirty=true;
+        dock_refresh=true;
     }
 }
-void draw_dock() {
+Rect dock_strip(bool preview) {
     auto r=dock();
-    shadow(r,23);
-    glass(r,23,night?dark:0xf1f6ff,night?187:156);
+    int margin=preview?190:73;
+    return {r.x-103,r.y-margin,r.w+206,margin+height-r.y};
+}
+bool preview_visible;
+void draw_dock() {
+    preview_visible=false;
+    auto r=dock();
+    // Three separate shelves keep launch, everyday apps and system tools legible.
+    for (int group=0;group<3;++group) {
+        int start=group==0?0:group==1?1:6;
+        int end=group==0?0:group==1?5:pin_count()-1;
+        auto left=slot(start), right=slot(end);
+        Rect shelf{left.x-1,r.y,right.right()-left.x+2,r.h};
+        box({shelf.x,shelf.y+4,shelf.w,shelf.h},16,0x051021,80);
+        box(shelf,16,group==0?0x16394c:night?0x0c1428:0x122339,232,
+            group==0?sea:0xd6f7ff,group==0?206:100);
+        if (group) {
+            int mid=shelf.x+shelf.w/2;
+            flat({mid-19,r.y,38,2},group==1?peach:sea);
+        }
+    }
     for (int i=0;i<pin_count();++i) {
         auto app=pinned(i);
         auto b=slot(i);
         int x=b.x+29;
-        if (i==1 || i==6) flat({b.x-5,b.y+10,1,44},ink,64);
         bool active=visible && app==stack[visible-1];
-        if (active) box({b.x+2,b.y,55,61},15,snow,86);
+        if (active) box({b.x+2,b.y,55,61},12,sea,36);
         bool over=hover==i && !overlay && !dragging && !drawing;
         int size=50+lift[i], y=r.y+8-lift[i]*5/4;
-        box({x-size/2+2,y+4,size-4,size-3},13,0x172035,55);
+        if (app==Apps) { size-=8; y+=5; }
         app_icon(app,x-size/2,y,size);
-        if (app!=Apps && windows[app].open) dot(x,r.y+64,2,active?accent:ink);
+        if (app!=Apps && windows[app].open) {
+            if (active) box({x-10,r.y+62,20,3},1,sea);
+            else dot(x,r.y+64,2,windows[app].owner==current?snow:peach);
+        }
         if (over) {
             const char* tip=app==Apps?"All applications":catalog[app].name;
             int w=measure(tip,small)+24;
             if (!hover_time && app!=Apps && windows[app].open && previews[app].w) {
+                preview_visible=true;
                 auto& p=previews[app];
                 int left=clamp(x-104,8,width-216);
                 Rect preview={left,r.y-172,208,148};
@@ -349,7 +420,8 @@ void draw_dock() {
 void window(App app, bool focus, bool click=false) {
     auto r=windows[app].frame;
     if (!click) {
-        shadow(r,15);
+        if (dragging && focus) shadow(r,15,bar,dock().y-2);
+        else shadow(r,15);
         box(r,15,app==Terminal?dark:paper,255,night?edge:snow,190);
         box({r.x+1,r.y+1,r.w-2,title_h-1},14,focus?tile:paper);
         flat({r.x+1,r.y+25,r.w-2,21},focus?tile:paper);
@@ -407,7 +479,42 @@ void drawer() {
         }
     }
 }
+struct DragCache {
+    Rect bounds;
+    int snap;
+    App app;
+    bool valid;
+};
+DragCache drag_cache;
+bool dock_cached;
+void repaint_dock() {
+    bool preview=preview_visible || (hover>=0 && hover<pin_count() && !hover_time);
+    auto strip=dock_strip(preview);
+    repaint_layer(strip);
+    draw_dock();
+    damage(strip);
+    dock_refresh=false;
+}
+bool repaint_drag() {
+    if (!drag_cache.valid || !visible || stack[visible-1]!=drag_cache.app ||
+        snap_target()!=drag_cache.snap) return false;
+    Rect old=drag_cache.bounds, r=windows[drag_cache.app].frame;
+    if (old.w!=r.w || old.h!=r.h) return false;
+    int left=min(old.x,r.x)-18, top=max(bar,min(old.y,r.y)-11);
+    int right=max(old.right(),r.right())+18;
+    int bottom=min(dock().y-2,max(old.bottom(),r.bottom())+25);
+    Rect patch{left,top,right-left,bottom-top};
+    repaint_layer(patch);
+    shadow(r,15,bar,dock().y-2);
+    move_window(r);
+    damage(patch);
+    drag_cache.bounds=r;
+    return true;
+}
 void draw() {
+    bool moving=dragging && visible && !overlay && !toast.until && !recache && !fading();
+    if (moving && repaint_drag()) { dirty=false; return; }
+    drag_cache.valid=dock_cached=false;
     if (recache) render_base();
     restore_panel(screen());
     if (hover>=10+Apps && hover<10+2*Apps && shortcuts) {
@@ -415,20 +522,40 @@ void draw() {
         box(shortcut(i),13,snow,40,snow,70);
         draw_shortcut(i);
     }
-    if (widgets) paint_widgets(hover>=600 && hover<600+Apps?App(hover-600):Apps);
+    if (widgets) {
+        paint_widgets(hover>=600 && hover<600+Apps?App(hover-600):Apps);
+        paint_timeline(hover==610,hover==620);
+    }
     for(int i=0;i<visible;++i) {
         if (dragging && i==visible-1 && snap_target()!=2) {
             auto snap=snap_frame(snap_target());
             box(snap,15,accent,58,snow,222);
             box({snap.x+2,snap.y+2,snap.w-4,snap.h-4},13,accent,0,highlight(),215);
         }
+        if (moving && i==visible-1) {
+            menubar();
+            draw_dock();
+            remember_layer(screen());
+        }
         tracking=i==visible-1 && !overlay;
         if (tracking) control_count=0;
         window(stack[i],i==visible-1);
     }
     tracking=false;
-    menubar();
-    draw_dock();
+    if (moving) {
+        auto app=stack[visible-1];
+        auto r=windows[app].frame;
+        remember_window(r);
+        drag_cache={r,snap_target(),app,true};
+    } else {
+        menubar();
+        if (!overlay) {
+            remember_layer(dock_strip(true));
+            dock_cached=true;
+        }
+        draw_dock();
+    }
+    dock_refresh=false;
     if (overlay==Quick) paint_quick(hover-700);
     else if (overlay==Overview) overview();
     else if (overlay) drawer();
@@ -457,6 +584,7 @@ int target() {
     }
     if (my<bar) {
         if (mx<357) return mx<264?100:101;
+        for (int i=0;i<desks;i++) if (desk_button(i).hit(mx,my)) return 120+i;
         if (mx>=width-188) return 105;
         if (mx>=width-236) return 104;
         if (mx>=width-274) return 103;
@@ -474,6 +602,8 @@ int target() {
                 if (controls[k].hit(mx,my)) return 400+k;
         return 300+i;
     }
+    if (widgets && timeline_area().hit(mx,my))
+        return checkpoint_button().hit(mx,my)?620:600+Travel;
     auto widget=widget_target();
     if (widget!=Apps) return 600+widget;
     if (shortcuts)
@@ -493,6 +623,7 @@ void pointer(Input e) {
             if (snap_target()!=2) arrange(win,snap_target());
             dirty=true;
         }
+        if (drawing) dirty=true;
         dragging=drawing=false;
     }
     if (dragging && visible) {
@@ -508,11 +639,20 @@ void pointer(Input e) {
         return;
     }
     if (drawing && visible) {
+        if (toast.until || overlay) dirty=true;
         sketch_move(inside(windows[Sketch].frame),false);
         return;
     }
     int over=target();
-    if (over!=hover) { dirty=true; hover=over; hover_time=now; }
+    if (over!=hover) {
+        auto neutral=[](int h) { return h==-1 || (h>=300 && h<300+Apps); };
+        auto on_dock=[](int h) { return h>=0 && h<pin_count(); };
+        if (!overlay && (neutral(hover) || on_dock(hover)) && (neutral(over) || on_dock(over))) {
+            if (on_dock(hover) || on_dock(over)) dock_refresh=true;
+        } else dirty=true;
+        hover=over;
+        hover_time=now;
+    }
     if (context && !overlay && over==-1 && my>=bar) { toggle(Quick); return; }
     if (!press) return;
     dirty=true;
@@ -527,6 +667,7 @@ void pointer(Input e) {
         return;
     }
     if (toast.until>now && message_rect().hit(mx,my)) { toast.until=0; return; }
+    if (over==620) { submit("snapshot"); return; }
     if (over>=600 && over<600+Apps) { launch(App(over-600)); return; }
     if (overlay) {
         if (over>=200 && over<212) {
@@ -538,6 +679,7 @@ void pointer(Input e) {
     if (my<bar) {
         if (mx<264) toggle(Drawer);
         else if (mx<357) home();
+        else if (over>=120 && over<120+desks) change_desk(over-120);
         else if (over==102) { toggle(Overview); }
         else if (over==103) toggle(Search);
         else if (over==104) toggle(Quick);
@@ -561,6 +703,7 @@ void pointer(Input e) {
         if (i!=visible-1) launch(app);
         if (over==111) arrange(win);
         else if (my<r.y+title_h) {
+            drag_cache.valid=false;
             dragging=!win.maximized;
             grab_x=mx-r.x;
             grab_y=my-r.y;
@@ -579,7 +722,9 @@ void handle(Input e) {
     if (key&serial_mask) {
         if (!visible || stack[visible-1]!=Terminal) launch(Terminal);
         terminal_input(key&127);
-    } else if (key==cycle_key) cycle();
+    } else if (key>=desk_key && key<desk_key+desks) change_desk(key-desk_key);
+    else if (key>=send_desk_key && key<send_desk_key+desks) send_window(key-send_desk_key);
+    else if (key==cycle_key) cycle();
     else if (key==cycle_end) {
         if (overlay==Overview) launch(recent[selection]);
     } else if (key==overview_key) { if (opened) toggle(Overview); }
@@ -643,28 +788,82 @@ void sample() {
     }
     if (next.messages!=stats.messages) traffic=now;
     dirty|=stats.epoch/60!=next.epoch/60;
-    if (widgets && next.epoch!=stats.epoch) {
-        // Only touch the clock and meters when the desktop is clear.
-        if (visible || overlay || toast.until || dirty || fading()) dirty=true;
+    if (widgets && next.epoch!=stats.epoch && !dragging && !drawing) {
+        auto r=widget_area();
+        bool covered=overlay || toast.until || fading();
+        for (int i=0;i<visible;++i) {
+            auto w=windows[stack[i]].frame;
+            if (w.right()+36>r.x && w.y<r.bottom()+36) covered=true;
+        }
+        if (covered) dirty=true;
         else widget_refresh=true;
     }
     stats=next;
     auto date=date_from_epoch(stats.epoch);
     recache|=today.day!=date.day;
     today=date;
+    auto old_revision=revision, old_snapshots=snapshots, old_rewinds=rewinds;
     revision=__atomic_load_n(&sys::bus().revision,__ATOMIC_ACQUIRE);
     snapshots=clamp(__atomic_load_n(&sys::bus().checkpoint_id,__ATOMIC_ACQUIRE),0,4);
     rewinds=__atomic_load_n(&sys::bus().rewinds,__ATOMIC_ACQUIRE);
-    for (int i=0;i<visible;++i)
-        if (stack[i]>=Kernel || stack[i]==Clock || stack[i]==Calendar) dirty=true;
+    bool changed=old_revision!=revision || old_snapshots!=snapshots || old_rewinds!=rewinds;
+    if (widgets && changed) dirty=true;
+    for (int i=0;i<visible;++i) {
+        App app=stack[i];
+        if (!dragging && !drawing && (app==Kernel || app==Processes || app==IPC ||
+            app==Clock || (app==Travel && changed) || app==Drivers)) dirty=true;
+    }
 }
 Word clock_cycles() {
     uint32_t a, b;
     asm volatile("lfence; rdtsc; lfence" : "=a"(a), "=d"(b) : : "memory");
     return (Word(b)<<32) | a;
 }
+void profile_motion() {
+    // Inject only into an unobstructed Terminal title bar. Restore the user's
+    // window, pointer and notification even when the original frame was tiled.
+    if (!visible || overlay || dragging || drawing || last_buttons || stack[visible-1]!=Terminal) return;
+    auto original=windows[Terminal];
+    int ox=mx,oy=my;
+    auto until=toast.until;
+    toast.until=0;
+    auto area=work_area();
+    windows[Terminal]={{(width-710)/2,area.y+(area.h-432)/2,710,432},{},true,false,0,current};
+    // Measure input dispatch, composition and presentation without the frame wait.
+    for (int pass=0;pass<2;++pass) {
+        Word ns[120];
+        auto r=windows[Terminal].frame;
+        int x=pass==0?r.x+220:width/2-200, y=pass==0?r.y+20:height-50;
+        pointer({int16_t(x-mx),int16_t(y-my),0,0});
+        if (!pass) pointer({0,0,0,1});
+        draw(); present();
+        for (int i=0;i<120;++i) {
+            int sign=(i/30)%2?-1:1;
+            auto start=clock_cycles();
+            pointer({int16_t(sign*(pass?13:5)),int16_t(pass?0:sign*2),0,uint8_t(pass?0:1)});
+            now=sys::now();
+            update_dock();
+            if (dirty) draw();
+            else if (dock_refresh) repaint_dock();
+            present();
+            Word elapsed=(clock_cycles()-start)*1000000/stats.tsc_per_ms;
+            int j=i;
+            while (j && ns[j-1]>elapsed) { ns[j]=ns[j-1]; --j; }
+            ns[j]=elapsed;
+        }
+        pointer({0,0,0,0});
+        sys::print(String{}.add("[motion] ").add(pass?"dock":"drag").add(" p50_ns=").num(ns[59])
+            .add(" p95_ns=").num(ns[113]).add(" p99_ns=").num(ns[118]).add('\n').data);
+    }
+    windows[Terminal]=original;
+    toast.until=until;
+    for (auto& amount:lift) amount=0;
+    pointer({int16_t(ox-mx),int16_t(oy-my),0,0});
+    update_dock();
+}
 void profile_frames() {
     cancel_fade();
+    profile_motion();
     // Compare the same moving-cursor workload with and without damage tracking.
     for (int pass = 0; pass < 2; ++pass) {
         Word timings[120];
@@ -704,14 +903,16 @@ void profile_frames() {
 
 void launch(App app) {
     if (app>=Apps) return;
-    hide(app);
     auto& w=windows[app];
+    if (w.open && w.owner!=current) change_desk(w.owner);
+    hide(app);
     if (!w.open) {
         auto area=work_area();
         int ww=min(catalog[app].w,area.w), hh=min(catalog[app].h,area.h);
         int shift=visible ? (visible%2?1:-1)*(52+visible*20) : 0;
         w.frame={clamp((width-ww)/2+shift,6,width-ww-6),
                  clamp(area.y+(area.h-hh)/2+shift/3,area.y,area.bottom()-hh),ww,hh};
+        w.owner=current;
         w.open=true;
     }
     dissolve(overlay?screen():w.frame);
@@ -766,14 +967,18 @@ void desktop() {
         if (toast.until && now>=toast.until) { toast.until=0; dirty=true; }
         update_dock();
         if (!effects || dragging || drawing) cancel_fade();
+        if (dock_refresh && (!dock_cached || overlay || dragging)) dirty=true;
         if (dirty) { draw(); motion=true; }
-        else if (widget_refresh) {
-            auto r=widget_area();
-            Rect area{r.x-18,r.y-11,r.w+36,r.h+36};
-            restore_panel(area);
-            paint_widgets(hover>=600 && hover<600+Apps?App(hover-600):Apps);
-            damage(area);
-            motion=true;
+        else {
+            if (dock_refresh) { repaint_dock(); motion=true; }
+            if (widget_refresh) {
+                auto r=widget_area();
+                Rect area{r.x-18,r.y-11,r.w+36,r.h+36};
+                restore_panel(area);
+                paint_widgets(hover>=600 && hover<600+Apps?App(hover-600):Apps);
+                damage(area);
+                motion=true;
+            }
         }
         widget_refresh=false;
         if (motion || fading()) present();

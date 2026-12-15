@@ -87,6 +87,40 @@ void paint_widgets(App over) {
     }
     flat({x+126,y+21,1,40},snow,55);
 }
+Rect timeline_area() { return {width-277,height-216,252,104}; }
+Rect checkpoint_button() {
+    auto r=timeline_area();
+    return {r.right()-51,r.y+14,36,36};
+}
+void paint_timeline(bool over,bool add) {
+    auto r=timeline_area();
+    backdrop_card(r,over);
+    int x=r.x+18,y=r.y;
+    label(x,y+30,"Time Travel",title,snow);
+    label(x,y+51,String{}.num(snapshots).add(" of 4 checkpoints").data,small,mist);
+    auto b=checkpoint_button();
+    box(b,11,mint,add?240:36,mint,140);
+    flat({b.x+10,b.y+17,16,2},add?dark:mint);
+    flat({b.x+17,b.y+10,2,16},add?dark:mint);
+    if (add) {
+        box({r.right()-163,y-37,159,29},8,dark);
+        center(r.right()-83,y-17,"Save checkpoint",small,snow);
+    }
+    int cy=y+77;
+    for (int i=0;i<4;i++) {
+        int cx=x+7+i*40;
+        bool saved=i<int(snapshots);
+        flat({cx+6,cy-1,28,2},saved?mint:snow,saved?210:74);
+        for (int j=-6;j<=6;++j) {
+            int d=6-max(j,-j);
+            flat({cx-d,cy+j,2*d+1,1},saved?mint:mist,saved?255:112);
+        }
+    }
+    int tip=x+167;
+    line(tip-7,cy-6,tip,cy,apricot);
+    line(tip-7,cy+6,tip,cy,apricot);
+    right(r.right()-17,cy+5,String{}.add("v").num(revision).data,mono,apricot);
+}
 void wallpaper_preview(Rect b,int style) {
     if (style==1) {
         flat(b,0x152347);

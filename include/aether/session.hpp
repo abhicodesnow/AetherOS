@@ -19,6 +19,7 @@ constexpr unsigned hud_key = 256, launcher_key = 257, up_key = 258, down_key = 2
 struct Text { char data[128]; uint32_t id; };
 struct Line { char data[88]; uint32_t color; };
 enum class Action : uint32_t { run, snapshot, rewind, crash, increment, first, second, third, fourth };
+constexpr unsigned desk_key = 270, send_desk_key = 273;
 constexpr unsigned overview_key = 264, cycle_key = 265, cycle_end = 266;
 constexpr unsigned left_key = 260, right_key = 261, snap_left = 262, snap_right = 263, serial_mask = 0x8000;
 enum NoteOp : uint32_t { idle, load_note, save_note, loaded, saved, temporary, failed };

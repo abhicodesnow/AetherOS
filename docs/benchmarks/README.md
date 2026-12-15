@@ -21,7 +21,7 @@ The **1.5 s cold-boot target** was met with SeaBIOS and missed with the default 
 
 ## Reproduce
 
-Use `make bench` for software emulation or `AETHER_ACCEL=kvm make bench` with access to `/dev/kvm`. The harness writes six CSVs and two charts to `build/`. Each guest calibrates the timestamp counter against a PIT interval. To convert a sample to microseconds, multiply TSC ticks by 1,000 and divide by the corresponding `tsc_per_ms`. The historical CSV field names use “cycles” for TSC ticks.
+Use `make bench` for software emulation or `AETHER_ACCEL=kvm make bench` with access to `/dev/kvm`. The harness writes seven CSVs and two charts to `build/`. Each guest calibrates the timestamp counter against a PIT interval. To convert a sample to microseconds, multiply TSC ticks by 1,000 and divide by the corresponding `tsc_per_ms`. The historical CSV field names use “cycles” for TSC ticks.
 
 ## Memory
 
@@ -47,6 +47,19 @@ The register workload validates all eight payload words on each of 1,000,000 rou
 | TCG dirty regions | 11.599 µs | 11.743 µs | 14.847 µs |
 
 The first pass moves the cursor one pixel per iteration and redraws the complete cached scene. The second restores and copies just the old and new cursor regions. Both passes include rendering and framebuffer writes, exclude display synchronization and use 120 samples each. The CSVs give nanoseconds. The paced pass separately includes a frame wait after each of 120 cursor updates. Other animations and device loads can produce different frame rates.
+
+### Interactive desktop update
+
+The [six local runs](desktop-motion.csv) compare the desktop at `053c9ad` with timing instrumentation added and the version with cached drag and dock layers. Both used QEMU/TCG on the same host with two vCPUs, 256 MiB and a 1280 by 800 framebuffer. Each column gives the median of the three per-boot percentiles. The CSV includes run order and all per-boot results.
+
+| Interaction | Previous p50 | Updated p50 | Previous p95 | Updated p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Drag Terminal | 22.26 ms | 4.17 ms | 24.89 ms | 4.40 ms |
+| Cross the dock | 22.32 ms | 3.93 ms | 24.92 ms | 4.45 ms |
+
+Each boot ran `ps` followed by `bench frames`. The compositor injects 120 pointer movements per interaction, reversing direction every 30 steps. The window moves five pixels horizontally and two vertically per step. The dock sweep moves 13 pixels horizontally. The measured interval includes dispatch, drawing and presentation to the framebuffer. It excludes the initial press, cache setup, release, frame waits and the host display loop. These results measure steady movement. Host load, window contents and hardware acceleration affect the numbers.
+
+Run `make bench` to produce `build/motion.csv` with the same interaction probes in the standard benchmark guest, which runs a disk recovery first. The existing `frames.csv` measures the separate cursor-only and full redraw passes.
 
 ## Boot and recovery
 
