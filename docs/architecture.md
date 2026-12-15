@@ -32,7 +32,7 @@ A fault that cannot be resolved returns to the scheduler. For a runtime with sav
 
 ## What belongs to a checkpoint
 
-The counter in the runtime is private. The console, session rings and application surface are shared. Rewinding restores the counter and repaints the surface from that value. The compositor remains live and its terminal records the intervening operations. The desktop test uses the emulated mouse to perform this sequence and compares a rectangular sample of the restored image byte for byte.
+The application counter is stored in the WASM instance’s private linear memory. The console, session rings and application surface are shared. Rewinding restores the counter and repaints the surface from that value. The compositor remains live and its terminal records the intervening operations. The desktop test uses the emulated mouse to perform this sequence and compares a rectangular sample of the restored image byte for byte.
 
 ## Building blocks
 

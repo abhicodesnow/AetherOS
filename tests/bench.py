@@ -56,22 +56,41 @@ def desktop():
         guest.wait("[driver] disk fault requested")
         guest.proc.stdin.write(b"bench frames\n")
         guest.proc.stdin.flush()
-        guest.wait("[frames] mode=dirty", timeout=120)
+        guest.wait("[paced] frames=120", timeout=120)
         log = guest.log.read_text()
         restart = int(re.search(r"disk restarted us=(\d+)", log)[1])
         with (BUILD / "desktop.csv").open("w", newline="") as output:
             writer = csv.writer(output)
-            writer.writerow(["cold_boot_ms", "driver_restart_us"])
-            writer.writerow([round(elapsed * 1000), restart])
+            duration = int(re.search(r"\[paced\] frames=120 elapsed_us=(\d+)", log)[1])
+            writer.writerow(["kernel_entry_ms", "shell_ms", "cold_boot_ms", "driver_restart_us",
+                             "paced_frames", "paced_us"])
+            writer.writerow([round(guest.kernel_entry * 1000), round(guest.prompt * 1000),
+                             round(elapsed * 1000), restart, 120, duration])
+            print(f"Kernel entry {guest.kernel_entry:.3f}s, prompt {guest.prompt:.3f}s, "
+                  f"paced cursor {120000000 / duration:.2f} FPS")
         with (BUILD / "frames.csv").open("w", newline="") as output:
             writer = csv.writer(output)
-            writer.writerow(["mode", "p50_us", "p95_us", "p99_us"])
-            rows = re.findall(r"\[frames\] mode=(\w+) p50_us=(\d+) p95_us=(\d+) p99_us=(\d+)", log)
+            writer.writerow(["mode", "p50_ns", "p95_ns", "p99_ns"])
+            rows = re.findall(r"\[frames\] mode=(\w+) p50_ns=(\d+) p95_ns=(\d+) p99_ns=(\d+)", log)
             if len(rows) != 2:
                 raise RuntimeError("Missing frame samples")
             for row in rows:
                 writer.writerow(row)
-                print(f"{row[0]} cursor update p50/p95/p99 (us): {', '.join(row[1:])}")
+                print(f"{row[0]} cursor update p50/p95/p99 (ns): {', '.join(row[1:])}")
+    finally:
+        guest.close()
+
+
+def bios():
+    guest = Guest("--bios")
+    try:
+        elapsed = guest.connect()
+        guest.serial("status", "CPUs")
+        with (BUILD / "bios.csv").open("w", newline="") as output:
+            writer = csv.writer(output)
+            writer.writerow(["kernel_entry_ms", "shell_ms", "cold_boot_ms"])
+            writer.writerow([round(guest.kernel_entry * 1000), round(guest.prompt * 1000),
+                             round(elapsed * 1000)])
     finally:
         guest.close()
 
@@ -80,3 +99,4 @@ if __name__ == "__main__":
     memory()
     ipc()
     desktop()
+    bios()

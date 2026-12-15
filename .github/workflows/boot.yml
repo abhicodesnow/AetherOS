@@ -32,7 +32,7 @@ jobs:
           id=$(docker create --network none --device=/dev/kvm -e AETHER_ACCEL=kvm aetheros make bench)
           trap 'docker rm -f "$id"' EXIT
           docker start --attach "$id"
-          for file in memory.csv memory.svg ipc.csv ipc.svg frames.csv desktop.csv checkpoint.csv; do
+          for file in memory.csv memory.svg ipc.csv ipc.svg frames.csv bios.csv desktop.csv checkpoint.csv; do
             docker cp "$id:/aether/build/$file" results/
           done
           {
@@ -41,7 +41,7 @@ jobs:
             docker run --rm --network none aetheros qemu-system-x86_64 --version
             docker run --rm --network none aetheros clang++ --version
           } > results/host.txt
-          cat results/desktop.csv results/checkpoint.csv results/ipc.csv results/frames.csv
+          cat results/bios.csv results/desktop.csv results/checkpoint.csv results/ipc.csv results/frames.csv
       - uses: actions/upload-artifact@v4
         if: hashFiles('results/*.csv') != ''
         with:

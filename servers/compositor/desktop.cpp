@@ -468,7 +468,7 @@ void profile_frames() {
             cursor(width/2 + i, height-46);
             if (pass == 0) draw(true);
             present();
-            Word elapsed = (clock_cycles() - start) * 1000 / stats.tsc_per_ms;
+            Word elapsed = (clock_cycles() - start) * 1000000 / stats.tsc_per_ms;
             int j = i;
             while (j && timings[j-1] > elapsed) {
                 timings[j] = timings[j-1];
@@ -478,10 +478,20 @@ void profile_frames() {
         }
         String report;
         report.add("[frames] mode=").add(pass ? "dirty" : "full")
-              .add(" p50_us=").num(timings[59]).add(" p95_us=").num(timings[113])
-              .add(" p99_us=").num(timings[118]).add('\n');
+              .add(" p50_ns=").num(timings[59]).add(" p95_ns=").num(timings[113])
+              .add(" p99_ns=").num(timings[118]).add('\n');
         sys::print(report.data);
     }
+    // Include waiting for every display tick in a separate paced sample.
+    sys::call(Call::wait_frame,display);
+    auto begin = clock_cycles();
+    for (int i = 0; i < 120; ++i) {
+        cursor(width/2 + 119 - i, height-46);
+        present();
+        sys::call(Call::wait_frame,display);
+    }
+    auto duration = (clock_cycles() - begin) * 1000 / stats.tsc_per_ms;
+    sys::print(String{}.add("[paced] frames=120 elapsed_us=").num(duration).add('\n').data);
     cursor(mouse_x,mouse_y);
     full = true;
 }

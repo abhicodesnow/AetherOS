@@ -33,7 +33,7 @@ The host bridge accepts bounded, framed messages from the VirtIO console. Its ou
 
 ## Rendering
 
-The runtime publishes double-buffered 320 by 160 pixel surfaces through shared frames. Its capability allows writing, while the compositor receives a read-only grant and checks the producer sequence when sampling a frame. The C++ runtime paints the fractal. The WASM module demonstrates the separate console import.
+The runtime publishes double-buffered 320 by 160 pixel surfaces through shared frames. Its capability allows writing, while the compositor receives a read-only grant and checks the producer sequence when sampling a frame. The WASM module owns the counter and the native C++ runtime paints the fractal from its exported value. A rewind restores WASM linear memory and calls the getter again. The module also demonstrates a capability-gated console import.
 
 The Ring 3 compositor renders into RAM. It caches a blurred wallpaper, panel chrome and font coverage masks, tracks damaged rectangles and only copies those rectangles to the mapped framebuffer. The CPU graph samples scheduler ticks in user mode. The memory grid samples 128 groups of 64 physical frames, with violet marking shared groups. IPC counters reflect successful rendezvous on the disk and filesystem endpoints.
 

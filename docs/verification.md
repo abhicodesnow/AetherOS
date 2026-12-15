@@ -17,7 +17,7 @@ The reference guest uses q35, xAPIC, two x86-64 CPUs, 256 MiB RAM and the OVMF 4
 
 ## How to interpret results
 
-Performance evidence and limitations accompany the [raw benchmark files](benchmarks/README.md). The 60 Hz timer sets the desktop presentation cadence. The renderer skips unchanged frames. A cursor microbenchmark cannot establish a sustained frame rate during all animations or a particular host CPU idle percentage.
+Performance evidence and limitations accompany the [raw benchmark files](benchmarks/README.md). The 60 Hz timer sets the desktop presentation cadence. The renderer skips unchanged frames. A separate paced test presents 120 cursor positions with one frame wait each. A cursor microbenchmark cannot establish a sustained frame rate during all animations or a particular host CPU idle percentage.
 
 The recovery tests check a 100 ms upper bound for reloading each tested task and separately verify useful work after dispatch. They do not model power loss or arbitrary device corruption. The isolation guests deliberately write to code, jump to the stack and access a null page. The kernel enables SMEP and SMAP when the virtual CPU offers them. The native and container builds use Clang with `-Wall -Wextra -Werror` for freestanding C++ code.
 
@@ -25,7 +25,7 @@ The recovery tests check a 100 ms upper bound for reloading each tested task and
 
 - Tasks are pinned. Synchronous endpoints pair tasks on one CPU. Shared memory carries frames between cores. Task slots and capability spaces are bounded.
 - The scheduler uses static task slots. The slab allocator is available to the kernel and exercised by its own stress test.
-- The desktop has two tiled workspaces and a movable telemetry panel. It samples kernel counters through the metrics syscall. Font coverage is rasterized at build time for the bundled fonts. The Julia set is rendered by the native runtime, while the interpreted module demonstrates the console import.
+- The desktop has two tiled workspaces and a movable telemetry panel. It samples kernel counters through the metrics syscall. Font coverage is rasterized at build time for the bundled fonts. The Julia set is rendered by the native runtime, using a counter stored in the interpreted module’s linear memory.
 - Shared session services trust each other. Checkpoint recovery covers private pages and registers. Opening a checkpoint does not reverse shared-memory effects, restore revoked permissions or roll back disk writes.
 - The optional local model receives explicit intent requests only. The reproducible tests use offline phrases and a simulated HTTP response. No model weights are included.
 - The [service profiles](services.md) describe the supported FAT32 layout and WASM instruction subset. Physical hardware, arbitrary WASI binaries and general-purpose disk volumes are outside the verified configuration.

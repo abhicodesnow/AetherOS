@@ -82,12 +82,12 @@ set_property(SOURCE kernel/sched/image.asm PROPERTY OBJECT_DEPENDS ${CMAKE_CURRE
 
 find_program(WASM_LD wasm-ld REQUIRED)
 add_custom_command(OUTPUT demo.wasm
-    COMMAND ${CMAKE_CXX_COMPILER} -x c -std=c11 --target=wasm32-unknown-unknown
+    COMMAND ${CMAKE_CXX_COMPILER} -std=c++20 -fno-exceptions -fno-rtti --target=wasm32-unknown-unknown
         -Oz -ffreestanding -Wall -Wextra -Werror -c
-        ${CMAKE_CURRENT_SOURCE_DIR}/userspace/apps/hello.c -o hello.o
-    COMMAND ${WASM_LD} --no-entry --export=run --strip-all --initial-memory=131072
+        ${CMAKE_CURRENT_SOURCE_DIR}/userspace/apps/hello.cpp -o hello.o
+    COMMAND ${WASM_LD} --no-entry --export=run --export=value --export=increment --strip-all --initial-memory=131072
         hello.o -o demo.wasm
-    DEPENDS userspace/apps/hello.c VERBATIM)
+    DEPENDS userspace/apps/hello.cpp VERBATIM)
 set_property(SOURCE userspace/apps/embedded.asm PROPERTY OBJECT_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/demo.wasm)
 add_custom_command(OUTPUT seed.img
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tools/disk.py seed.img demo.wasm

@@ -227,6 +227,10 @@ void syscall(RunQueue& q, Task& t) {
     f.rax = denied;
     switch (op) {
         case Call::sleep:
+            if (t.fault_at_sleep) {
+                f.rip = 0;
+                t.fault_at_sleep = false;
+            }
             t.deadline = cpu::local_ticks(t.core) + 3*(f.rsi > 6000 ? 6000 : f.rsi);
             t.state = State::sleeping;
             t.next = q.sleeping;
@@ -290,10 +294,13 @@ void syscall(RunQueue& q, Task& t) {
             // suspended frame, without disturbing its queue or an active request.
             if (f.rsi) {
                 f.rax = invalid;
-                for (auto* p = q.sleeping; p; p = p->next) {
-                    if (Word(p->role) != f.rsi || (p->role != Role::serial &&
-                        p->role != Role::input && p->role != Role::wasm)) continue;
-                    p->registers.rip = 0;
+                for (unsigned i = 0; i < used; ++i) {
+                    auto& target = tasks[i];
+                    if (target.core != t.core || Word(target.role) != f.rsi ||
+                        target.state.load() == State::dead || (target.role != Role::serial &&
+                        target.role != Role::input && target.role != Role::wasm)) continue;
+                    if (target.state.load() == State::sleeping) target.registers.rip = 0;
+                    else target.fault_at_sleep = true;
                     f.rax = 0;
                     break;
                 }
@@ -469,6 +476,7 @@ void interrupt(InterruptFrame& frame, uint64_t address) {
                 } else disk_error = true;
                 disk_inflight = false;
             }
+            t.fault_at_sleep = false;
             terminate(t);
             if (!load_program(t.memory, t.registers, false)) {
                 serial::write("[supervisor] insufficient memory for restart\n");

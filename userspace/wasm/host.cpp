@@ -19,3 +19,10 @@ bool run_demo() {
     sys::print("[wasm] missing import capability denied\n");
     return instance.run(module, length, write_console, result) == wasm::Result::ok && result > 0;
 }
+
+bool module_counter(bool increment, unsigned& value) {
+    int32_t result;
+    if (instance.counter(increment, result) != wasm::Result::ok) return false;
+    value = static_cast<unsigned>(result);
+    return true;
+}

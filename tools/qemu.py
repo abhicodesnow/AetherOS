@@ -25,12 +25,20 @@ def main():
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as temp:
         accel = os.getenv("AETHER_ACCEL", "tcg")
-        cmd = ["qemu-system-x86_64", "-machine", "q35", "-m", "256M",
+        cmd = ["qemu-system-x86_64", "-machine", "q35" if args.bios else "q35,sata=off", "-m", "256M",
                "-accel", accel, "-cpu", "host" if accel == "kvm" else "max", "-nic", "none",
                "-smp", os.getenv("AETHER_CPUS", "2"),
-               "-boot", "d", "-cdrom", str(args.image), "-no-reboot",
+               "-no-reboot",
                "-display", "gtk" if args.desktop else "none", "-serial", "stdio",
                "-monitor", f"unix:{args.monitor},server=on,wait=off" if args.monitor else "none"]
+        if args.bios:
+            cmd += ["-boot", "d", "-cdrom", str(args.image)]
+        else:
+            # Skip SATA port probing in OVMF. Keep the boot CD separate from
+            # the legacy VirtIO block device that the guest owns after boot.
+            cmd += ["-drive", f"if=none,id=dvd,format=raw,readonly=on,file={args.image}",
+                    "-device", "virtio-scsi-pci,id=hba",
+                    "-device", "scsi-cd,drive=dvd,bootindex=1"]
         if not args.test and not args.iso_only:
             path = Path(temp) / "intent.sock"
             cmd += ["-device", "virtio-serial-pci,disable-modern=on,max_ports=1",

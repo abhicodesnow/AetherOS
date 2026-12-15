@@ -3,9 +3,10 @@
 #include "text.hpp"
 
 bool run_demo();
+bool module_counter(bool increment, unsigned& value);
 namespace {
 using namespace abi;
-volatile unsigned counter;
+unsigned counter;
 Surface* canvas;
 
 void paint(unsigned value) {
@@ -41,7 +42,11 @@ void result(const char* message, uint32_t color = 0x00f0ff) {
         reply.data[i] = message[i];
     sys::bus().results.push(reply);
 }
-void update() {
+void update(bool increment = false) {
+    if (!module_counter(increment, counter)) {
+        result("WASM counter trapped.", 0xff527e);
+        __builtin_trap();
+    }
     paint(counter);
     __atomic_store_n(&sys::bus().revision, counter, __ATOMIC_RELEASE);
 }
@@ -57,7 +62,6 @@ void runtime_server() {
         sys::exit();
     }
     result("Hello from WebAssembly on AetherOS!", 0xb59aff);
-    counter = 1;
     update();
     __atomic_store_n(&bus.running, 1, __ATOMIC_RELEASE);
     for (;;) {
@@ -65,12 +69,14 @@ void runtime_server() {
         if (!bus.actions.pop(action)) { sys::sleep(2); continue; }
         switch (action) {
             case Action::run:
-                if (run_demo()) result("Hello from WebAssembly on AetherOS!", 0xb59aff);
+                if (run_demo()) {
+                    update();
+                    result("Hello from WebAssembly on AetherOS!", 0xb59aff);
+                }
                 else result("WASM module rejected.", 0xff527e);
                 break;
             case Action::increment:
-                counter = counter + 1;
-                update();
+                update(true);
                 result(text::String{}.add("Runtime counter = ").num(counter).data);
                 break;
             case Action::snapshot: {

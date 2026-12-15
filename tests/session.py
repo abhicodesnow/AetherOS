@@ -16,7 +16,8 @@ class Guest:
     def __init__(self, *options):
         self.temp = tempfile.TemporaryDirectory()
         self.socket = Path(self.temp.name) / "monitor"
-        self.log = BUILD / ("iso-only.log" if "--iso-only" in options else "desktop.log")
+        name = "iso-only" if "--iso-only" in options else "desktop"
+        self.log = BUILD / (name + ("-bios" if "--bios" in options else "") + ".log")
         self.log_file = self.log.open("wb")
         env = dict(os.environ)
         env.pop("AETHER_MODEL", None)
@@ -35,15 +36,18 @@ class Guest:
                 return
             if b"[panic]" in output:
                 break
-            time.sleep(0.025)
+            time.sleep(0.005)
         raise RuntimeError(f"Missing {marker!r}\n{self.log.read_text(errors='replace')[-1800:]}")
 
     def connect(self):
-        self.wait("[desktop] ready", timeout=45)
+        self.wait("AetherOS | x86_64", timeout=45)
+        self.kernel_entry = time.perf_counter() - self.start
+        self.wait("AetherShell ready", timeout=30)
+        self.prompt = time.perf_counter() - self.start
+        self.wait("[desktop] ready", timeout=30)
         elapsed = time.perf_counter() - self.start
         self.monitor.connect(str(self.socket))
         self.read_prompt()
-        self.wait("AetherShell ready")
         self.wait("Hello from WebAssembly")
         print(f"Desktop ready after {elapsed:.3f}s including firmware", flush=True)
         return elapsed

@@ -6,9 +6,9 @@ The VFS process has a private address space and two synchronous endpoints. It co
 
 - `/ram` has eight in-memory files.
 - `/disk` uses the FAT32 layout produced by [disk.py](../tools/disk.py). It supports short names, 512-byte clusters, mirrored allocation tables and a single root cluster. The VFS stages a replacement in fresh clusters before changing the directory entry. Power loss can still leak clusters. Keep this development volume separate from valuable files.
-- The application `/disk/DEMO.WAS` is compiled from [hello.c](../userspace/apps/hello.c) and protected from replacement through this VFS.
+- The application `/disk/DEMO.WAS` is compiled from [hello.cpp](../userspace/apps/hello.cpp) and protected from replacement through this VFS.
 
-The WASM process copies module bytes out of shared memory, validates all supported sections and instructions, and then executes the entry point with one local handle. This profile allows bounded i32 arithmetic, parameters, constants, data segments and an explicit `aether.write` import. It rejects unsupported control flow, additional functions and imports. The module cannot name arbitrary kernel handles. Linear memory is capped at 128 KiB and writes are limited to 256 bytes at a time.
+The WASM process copies module bytes out of shared memory, validates all supported sections and instructions, and then executes the entry point with one local handle. This profile allows bounded i32 arithmetic, checked 32-bit loads and stores, parameters, constants, data segments and an explicit `aether.write` import. The C++ demo exports `run`, `value` and `increment`. The last two access a counter in WASM linear memory. The interpreter rejects unsupported control flow, additional functions and imports. The module cannot name arbitrary kernel handles. Linear memory is capped at 128 KiB and writes are limited to 256 bytes at a time.
 
 ## Persistence and recovery
 

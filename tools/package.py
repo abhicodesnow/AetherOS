@@ -7,11 +7,15 @@ import shutil
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
-FILES = ["LICENSE", "README.md", "tools/qemu.py", "tools/intent.py",
+FILES = ["LICENSE", "README.md", "Makefile", "CMakeLists.txt",
          "build/aether.iso", "build/seed.img", "build/kernel.elf", "build/user.elf",
          "assets/SpaceGrotesk-OFL.txt", "assets/JetBrainsMono-OFL.txt"]
-FILES.extend(str(path.relative_to(ROOT)) for path in sorted((ROOT / "docs").rglob("*"))
-             if path.is_file() and path.suffix in {".md", ".svg", ".csv", ".gif", ".mp4"})
+# Preserve relative documentation links while excluding developer state and caches.
+for folder in ("boot", "docs", "include", "kernel", "servers", "tests", "tools", "userspace", "assets"):
+    FILES.extend(str(path.relative_to(ROOT)) for path in sorted((ROOT / folder).rglob("*"))
+                 if path.is_file() and path.suffix in {
+                     ".md", ".svg", ".csv", ".gif", ".mp4", ".c", ".cpp", ".hpp", ".asm",
+                     ".ld", ".py", ".sh", ".conf", ".ttf"})
 
 
 def package():

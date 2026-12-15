@@ -48,7 +48,7 @@ struct Reader {
 };
 
 struct Program {
-    Reader code{};
+    Reader code[3]{};
     uint32_t memory_size = 0;
     bool parse(Reader r, uint8_t* memory) {
         if (r.left < 8 || __builtin_memcmp(r.p, "\0asm\1\0\0\0", 8)) return false;
@@ -64,7 +64,8 @@ struct Program {
             seen |= 1u << id;
             switch (id) {
                 case 1:
-                    if (section.leb() != 2 || !section.signature(3) || !section.signature(1))
+                    if (section.leb() != 3 || !section.signature(3) ||
+                        !section.signature(1) || !section.signature(0))
                         return false;
                     break;
                 case 2:
@@ -72,7 +73,8 @@ struct Program {
                         !section.name("write") || section.byte() != 0 || section.leb()) return false;
                     break;
                 case 3:
-                    if (section.leb() != 1 || section.leb() != 1) return false;
+                    if (section.leb() != 3 || section.leb() != 1 ||
+                        section.leb() != 2 || section.leb() != 2) return false;
                     break;
                 case 5: {
                     if (section.leb() != 1 || section.byte() != 0) return false;
@@ -88,13 +90,15 @@ struct Program {
                     if (section.byte() != 0x0b) return false;
                     break;
                 case 7:
-                    if (section.leb() != 2 || !section.name("memory") || section.byte() != 2 ||
+                    if (section.leb() != 4 || !section.name("memory") || section.byte() != 2 ||
                         section.leb() || !section.name("run") || section.byte() != 0 ||
-                        section.leb() != 1) return false;
+                        section.leb() != 1 || !section.name("value") || section.byte() != 0 ||
+                        section.leb() != 2 || !section.name("increment") || section.byte() != 0 ||
+                        section.leb() != 3) return false;
                     break;
                 case 10:
-                    if (section.leb() != 1) return false;
-                    code = section.take(section.leb());
+                    if (section.leb() != 3) return false;
+                    for (auto& body : code) body = section.take(section.leb());
                     break;
                 case 11: {
                     auto count = section.leb();
@@ -120,8 +124,9 @@ struct Program {
         return !r.bad && (seen & required) == required;
     }
 
-    Result evaluate(const uint8_t* memory, Writer output, int32_t& result, bool validating) const {
-        Reader pc = code;
+    Result evaluate(unsigned function, uint8_t* memory, Writer output,
+                    int32_t& result, bool validating) const {
+        Reader pc = code[function];
         uint32_t stack[64];
         unsigned sp = 0;
         if (pc.leb()) return Result::unsupported;
@@ -129,7 +134,7 @@ struct Program {
             auto op = pc.byte();
             switch (op) {
                 case 0x20: // local.get, the sole parameter is a sandbox-local handle
-                    if (pc.leb() || sp == 64) return Result::trap;
+                    if (function || pc.leb() || sp == 64) return Result::trap;
                     stack[sp++] = 1;
                     break;
                 case 0x41: // i32.const
@@ -145,8 +150,22 @@ struct Program {
                     if (op == 0x6c) left *= right;
                     break;
                 }
+                case 0x28: case 0x36: { // i32.load / i32.store
+                    const bool storing = op == 0x36;
+                    if (sp < (storing ? 2u : 1u) || pc.leb() > 2) return Result::trap;
+                    uint32_t value = storing ? stack[--sp] : 0;
+                    uint64_t address = uint64_t(stack[--sp]) + pc.leb();
+                    if (pc.bad) return Result::malformed;
+                    if (!validating) {
+                        if (address + 4 > memory_size) return Result::trap;
+                        if (storing) __builtin_memcpy(memory + address, &value, 4);
+                        else __builtin_memcpy(&value, memory + address, 4);
+                    }
+                    if (!storing) stack[sp++] = value;
+                    break;
+                }
                 case 0x10: { // call aether.write
-                    if (pc.leb() || pc.bad || sp < 3) return Result::trap;
+                    if (function || pc.leb() || pc.bad || sp < 3) return Result::trap;
                     auto length = stack[--sp];
                     auto offset = stack[--sp];
                     auto handle = stack[--sp];
@@ -171,12 +190,31 @@ struct Program {
 }
 
 Result Instance::run(const uint8_t* module, uint32_t size, Writer writer, int32_t& result) {
+    limit = 0;
     if (!module || size > 65536) return Result::malformed;
     __builtin_memset(memory, 0, sizeof(memory));
     Program program;
     if (!program.parse({module, size}, memory)) return Result::malformed;
-    auto status = program.evaluate(memory, writer, result, true);
+    for (unsigned i = 0; i < 3; ++i) {
+        auto status = program.evaluate(i, memory, nullptr, result, true);
+        if (status != Result::ok) return status;
+    }
+    auto status = program.evaluate(0, memory, writer, result, false);
     if (status != Result::ok) return status;
-    return program.evaluate(memory, writer, result, false);
+    for (unsigned i = 0; i < 2; ++i) {
+        functions[i] = program.code[i + 1].p;
+        lengths[i] = program.code[i + 1].left;
+    }
+    limit = program.memory_size;
+    return Result::ok;
+}
+
+Result Instance::counter(bool increment, int32_t& result) {
+    if (!limit) return Result::denied;
+    Program program;
+    program.memory_size = limit;
+    unsigned index = increment ? 1 : 0;
+    program.code[index + 1] = {functions[index], lengths[index]};
+    return program.evaluate(index + 1, memory, nullptr, result, false);
 }
 }
