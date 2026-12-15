@@ -39,6 +39,7 @@ The application counter is stored in the WASM instance’s private linear memory
 - [Boot protocol and higher-half layout](decisions/001-boot.md)
 - [Frame ownership and page-table cloning](decisions/002-memory.md)
 - [Process-local authority](decisions/003-capabilities.md)
+- [Userspace driver isolation and recovery](decisions/004-userspace.md)
 - [System call ABI](syscalls.md)
 - [Storage and WebAssembly profile](services.md)
 - [Desktop controls and intent safety](desktop.md)

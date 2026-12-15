@@ -32,7 +32,10 @@ class Guest:
         end = time.monotonic() + timeout
         while time.monotonic() < end and self.proc.poll() is None:
             output = self.log.read_bytes()[offset:]
-            if marker.encode() in output:
+            # UART output can be read halfway through a measurement. Only
+            # release the caller once the line containing its marker is complete.
+            position = output.find(marker.encode())
+            if position >= 0 and b"\n" in output[position:]:
                 return
             if b"[panic]" in output:
                 break
