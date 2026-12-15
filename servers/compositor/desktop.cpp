@@ -126,22 +126,31 @@ Rect choice(int i) {
     if (overlay==Search) return {r.x+18,r.y+74+i*40,592,39};
     return {r.x+26+(i%4)*145,r.y+83+(i/4)*111,141,103};
 }
-bool match(const char* name) {
+// Rank complete names first, followed by prefixes and subsequences.
+// Otherwise "ps" picks Processes ahead of the shell command.
+int match_rank(const char* name) {
+    bool prefix=true;
     auto* pattern=query.data;
     while (*pattern && *name) {
         auto a=*pattern, b=*name++;
         if (a>='A' && a<='Z') a+=32;
         if (b>='A' && b<='Z') b+=32;
         if (a==b) ++pattern;
+        else prefix=false;
     }
-    return !*pattern;
+    if (*pattern) return -1;
+    if (!prefix) return 2;
+    return *name?1:0;
 }
 constexpr const char* commands[]={"memory","status","ps","run","snapshot","increment","rewind","help"};
 constexpr int command_count=sizeof(commands)/sizeof(*commands);
 int result(int index) {
-    for (int i=0;i<Apps+command_count;++i) {
-        const char* name=i<Apps ? catalog[i].name : commands[i-Apps];
-        if (match(name) && !index--) return i;
+    if (!length) return index<Apps ? index : -1;
+    for (int rank=0;rank<=2;++rank) {
+        for (int i=0;i<Apps+command_count;++i) {
+            const char* name=i<Apps ? catalog[i].name : commands[i-Apps];
+            if (match_rank(name)==rank && !index--) return i;
+        }
     }
     return -1;
 }
@@ -262,9 +271,12 @@ void overview() {
                             view.pixels,view.w,view.h);
         else app_icon(app,cx-26,r.y+36,52);
         auto title=catalog[app].name;
-        int left=cx-(measure(title,small)+27)/2;
-        app_icon(app,left,r.y+122,22);
-        label(left+27,r.y+139,title,small,active?snow:ink);
+        app_icon(app,r.x+12,r.y+122,22);
+        label(r.x+40,r.y+139,title,small,active?snow:ink);
+        int owner=windows[app].owner;
+        Color badge=active?snow:owner==current?highlight():dim;
+        box({r.right()-42,r.y+123,30,21},6,badge,30);
+        center(r.right()-27,r.y+138,String{}.num(owner+1,2).data,mono_s,badge);
     }
 }
 void draw_shortcut(int i) {
@@ -737,9 +749,12 @@ void handle(Input e) {
         else if (visible) hide(stack[visible-1]);
     } else if (overlay==Overview) {
         if (key=='\n') launch(recent[selection]);
-        else {
-            int delta=key==up_key?-4:key==down_key?4:key==left_key?-1:1;
-            selection=(selection+delta+opened*4)%opened;
+        else if (key==left_key || key==right_key || key=='\t')
+            selection=(selection+opened+(key==left_key?-1:1))%opened;
+        else if (key==up_key || key==down_key) {
+            int rows=(opened+3)/4;
+            int row=(selection/4+rows+(key==up_key?-1:1))%rows;
+            selection=min(row*4+selection%4,opened-1);
         }
     } else if (overlay==Quick) {
         if (key=='\n') launch(Settings);
@@ -749,8 +764,8 @@ void handle(Input e) {
         if (key==up_key || key==down_key || key==left_key || key==right_key || key=='\t') {
             int delta=key==up_key||key==down_key ? (overlay==Drawer?4:1) : 1;
             if (key==up_key || key==left_key) delta=-delta;
-            int next=(selection+n+delta)%n;
-            selection=result(next)<0?0:next;
+            while (n>1 && result(n-1)<0) --n;
+            selection=(selection+n+delta)%n;
         } else {
             if ((key==8 || key==127) && length) query.data[--length]=0;
             else if (key>=32 && key<127 && length<58) query.data[length++]=key;
@@ -802,11 +817,15 @@ void sample() {
     auto date=date_from_epoch(stats.epoch);
     recache|=today.day!=date.day;
     today=date;
+    static unsigned last_save;
+    auto saves=__atomic_load_n(&sys::bus().saves,__ATOMIC_ACQUIRE);
     auto old_revision=revision, old_snapshots=snapshots, old_rewinds=rewinds;
     revision=__atomic_load_n(&sys::bus().revision,__ATOMIC_ACQUIRE);
     snapshots=clamp(__atomic_load_n(&sys::bus().checkpoint_id,__ATOMIC_ACQUIRE),0,4);
     rewinds=__atomic_load_n(&sys::bus().rewinds,__ATOMIC_ACQUIRE);
-    bool changed=old_revision!=revision || old_snapshots!=snapshots || old_rewinds!=rewinds;
+    bool changed=old_revision!=revision || old_snapshots!=snapshots ||
+                 old_rewinds!=rewinds || last_save!=saves;
+    last_save=saves;
     if (widgets && changed) dirty=true;
     for (int i=0;i<visible;++i) {
         App app=stack[i];

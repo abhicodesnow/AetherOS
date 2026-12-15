@@ -102,9 +102,12 @@ void paint_timeline(bool over,bool add) {
     box(b,11,mint,add?240:36,mint,140);
     flat({b.x+10,b.y+17,16,2},add?dark:mint);
     flat({b.x+17,b.y+10,2,16},add?dark:mint);
-    if (add) {
-        box({r.right()-163,y-37,159,29},8,dark);
-        center(r.right()-83,y-17,"Save checkpoint",small,snow);
+    if (over || add) {
+        const char* tip=!add?"Open the WebAssembly demo":
+            snapshots==4?"Replace oldest checkpoint":"Save a demo checkpoint";
+        int w=measure(tip,small)+26;
+        box({r.right()-w,y-37,w,29},8,dark);
+        center(r.right()-w/2,y-17,tip,small,snow);
     }
     int cy=y+77;
     for (int i=0;i<4;i++) {

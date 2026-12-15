@@ -54,7 +54,7 @@ struct Session {
     Ring<Line, 32> output;
     Ring<Action, 8> actions;
     Ring<Line, 8> results;
-    uint32_t revision, checkpoint_id, rewinds, running;
+    uint32_t revision, checkpoint_id, rewinds, running, saves;
     uint64_t snapshot_time[4];
     uint32_t benchmark;
 };

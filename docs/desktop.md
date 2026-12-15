@@ -16,11 +16,11 @@ Click the sliders in the menu bar or right-click empty wallpaper for **Appearanc
 
 Use the three numbered buttons at the center of the top bar to group open windows. Each button shows an empty, single-window or multi-window layout. **Desktop** minimizes all windows on the current desk. Switching desks preserves each stack and its window positions for the session.
 
-The three desks share a single instance of each app. An amber dock dot marks an app on another desk. Click it to return there. A white dot means the app belongs to this desk. A mint line marks the focused app. The window overview spans all three desks.
+The three desks share a single instance of each app. An amber dock dot marks an app on another desk. Click it to return there. A white dot means the app belongs to this desk. A mint line marks the focused app. The window overview spans all three desks. Each preview shows its desk number in the lower right.
 
 ## Open and arrange apps
 
-Single-click an icon to open its window. **Apps** and the four-point compass on the dock show every app. Start typing in the launcher to narrow the results. Select with the arrow keys and Enter. An unmatched request opens a preview in Terminal through the intent bridge.
+Single-click an icon to open its window. **Apps** and the four-point compass on the dock show every app. Start typing in the launcher to narrow the results. Exact matches come first, then prefixes, then names containing the letters in order. For example, type `ps` and press Enter to list processes in Terminal, or select **Processes** with the arrow keys to open the app. An unmatched request opens a preview in Terminal through the intent bridge.
 
 Drag a title bar to move a window. Use the three buttons on its right to minimize, maximize or restore, and close. Drag to the top edge to maximize. At 1280 pixels wide or above, drag to either side to tile two windows. The top bar names the active app when there is room. Click **Desktop** to minimize all windows. Click a dock icon to bring a window back. Rest the pointer on a running app in the dock for a preview.
 
@@ -56,9 +56,15 @@ Click the overlapping rectangles in the menu bar to see all open windows. The th
 
 Open **Kernel** for per-core load, physical memory, uptime and copy-on-write counts. When snapped or maximized at the default resolution, it also shows service, message and restart totals. Its buttons open **Processes** and **IPC Flow**. Click **All cores** to cycle through individual cores. In IPC Flow, **Reload demo** requests a fresh module read. **Drivers** lists service availability and requires a second click to run a controlled fault. A notification reports recovery time.
 
+## Time Travel
+
 On the desktop, **+** in the Time Travel widget saves a checkpoint. Each diamond represents one of four checkpoint slots. The value at the right tracks the WebAssembly counter. Click the rest of the widget to inspect or restore checkpoints. All desks share the runtime and its history.
 
-**Time Travel** shows a Julia set painted by the WebAssembly runtime. Select Snapshot, Increment and Rewind to watch its state change and return. These controls use the same commands as **Terminal**.
+The WebAssembly demo draws a Julia set. Click **Snapshot** to save it, then **Increment** to change the counter and image. **Rewind** restores the latest checkpoint. To see automatic recovery, repeat the first two steps and choose **Test crash**. The kernel handles a fault in the runtime and restores its saved state.
+
+![Time Travel showing the WebAssembly counter and a saved checkpoint](media/time-travel.png)
+
+The timeline lists up to four checkpoints from oldest to newest. A fifth save replaces the oldest. Click a timestamp to restore that state. Restoring removes the selected checkpoint and all newer ones. Only the demo rewinds. Your notes, disk writes and terminal history stay intact.
 
 ## AetherShell
 
@@ -76,8 +82,6 @@ On the desktop, **+** in the Time Travel widget saves a checkpoint. Each diamond
 | `fault input`, `fault serial`, `fault wasm` | Inject an instruction fetch fault into a sleeping service. The runtime prefers a saved checkpoint when available |
 | `bench frames` | Record drag, dock, full redraw and cursor timings to the serial log |
 | `clear`, `help` | Clear the terminal or display commands |
-
-Four snapshots are retained. The timeline numbers them from oldest to newest. Click a checkpoint to rewind. Restoring a checkpoint consumes that checkpoint and discards newer history. The console and shared session state stay live.
 
 ## Intents
 

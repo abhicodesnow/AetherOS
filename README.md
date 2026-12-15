@@ -49,6 +49,10 @@ Click the clock, calendar strip or CPU and RAM meters on the right to open the r
 
 ## Try a recovery
 
+For a quick demo, open [**Time Travel**](docs/desktop.md#time-travel), click **Snapshot**, then **Increment**. Watch the image change. Click **Test crash** to see the kernel recover the WebAssembly demo with its original image and counter.
+
+To explore the same recovery from the shell and test a driver restart, follow these steps.
+
 1. Open **Terminal** and type `ps | where cpu=0 | sort pid`. The pipeline filters structured task records. **F12** toggles **Kernel**.
 2. Run `fault disk`. Watch the recovery banner, then type `run` to read and execute the module through the replacement driver.
 3. Enter `intent take a snapshot`. Check the preview, then type `yes`. This phrase works offline. The optional [local model bridge](docs/desktop.md#intents) accepts only a small set of commands.

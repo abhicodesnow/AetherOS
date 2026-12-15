@@ -155,6 +155,8 @@ void runtime_server() {
                     }
                     __atomic_store_n(bus.snapshot_time+count-1, sys::now(), __ATOMIC_RELEASE);
                     __atomic_store_n(&bus.checkpoint_id, count, __ATOMIC_RELEASE);
+                    // The fifth save changes the timeline without changing its size.
+                    __atomic_add_fetch(&bus.saves, 1, __ATOMIC_RELEASE);
                     result(text::String{}.add("Snapshot saved. Counter = ").num(counter).data);
                 } else result("Snapshot failed.", 0xff527e);
                 break;

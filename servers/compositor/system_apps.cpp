@@ -130,28 +130,45 @@ void ipc(Rect r,bool click) {
 }
 void travel(Rect r,bool click) {
     int x=r.x+22,w=r.w-44,y=r.y+34;
-    label(x,y,"Julia orbit",header,ink);
-    right(x+w,y,String{}.add("WASM counter   ").num(revision).data,body,highlight());
+    label(x,y,"WebAssembly demo",header,ink);
+    right(x+w,y,String{}.add("Counter   ").num(revision).data,body,highlight());
     int h=min((r.h-203),w/2);
     box({x,y+16,w,h+10},12,0x080e20);
     image(*canvas,{r.x+r.w/2-h,y+21,2*h,h});
     y+=h+53;
     label(x,y+7,"Checkpoints",body,ink);
-    if (!snapshots) label(x+126,y+7,"Take a snapshot to save this state",small,dim);
+    if (!snapshots) label(x+124,y+7,"No saved states yet",small,dim);
+    const char* hint=snapshots ? "Select a checkpoint to restore it and discard newer history."
+                               : "Try Snapshot, then Increment and Rewind. Only the demo rolls back.";
     for (unsigned i=0;i<snapshots;++i) {
         Word stamp=__atomic_load_n(sys::bus().snapshot_time+i,__ATOMIC_ACQUIRE);
         Rect b{x+118+int(i)*112,y-14,104,33};
-        auto name=String{}.num(i+1).add("   ").add(time_string(stamp/100).data+3);
+        auto time=time_string(stamp/100);
+        auto name=String{}.num(i+1).add("   ").add(time.data+(stamp<360000?3:0));
         if (button(b,name.data,click)) submit(String{}.add("rewind ").num(i+1).data);
+        if (tracking && b.hit(mx,my)) hint="Restore this checkpoint. It and all newer checkpoints will be removed.";
     }
     int step=w/4;
-    const char* names[]={"Snapshot","Increment","Rewind","Crash"};
-    const char* cmds[]={"snapshot","increment","rewind","crash"};
+    constexpr const char* names[]={"Snapshot","Increment","Rewind","Test crash"};
+    constexpr const char* cmds[]={"snapshot","increment","rewind","crash"};
+    const char* tips[]={
+        snapshots==4?"Save the current state and replace the oldest checkpoint."
+                    :"Save the demo's current state, including its counter.",
+        "Increase the counter to change the image.",
+        "Restore the latest checkpoint and remove it from the history.",
+        "Crash the demo and recover it from the latest checkpoint."
+    };
     for (int i=0;i<4;++i) {
-        bool enabled=i<2 || snapshots;
-        if (button({x+i*step,r.bottom()-66,step-8,41},names[i],click,i==0?accent:0,
-                   !enabled?0x96a3b9:i==3?coral:ink) && enabled) submit(cmds[i]);
+        Rect b{x+i*step,r.bottom()-66,step-8,41};
+        if (i>=2 && !snapshots) {
+            box(b,9,well,130);
+            center(b.x+b.w/2,b.y+b.h/2+5,names[i],small,dim);
+            continue;
+        }
+        if (button(b,names[i],click,i==0?accent:0,i==3?coral:ink)) submit(cmds[i]);
+        if (tracking && b.hit(mx,my)) hint=tips[i];
     }
+    label(x,r.bottom()-81,hint,small,dim,w);
 }
 void drivers(Rect r,bool click) {
     static int confirm=-1;

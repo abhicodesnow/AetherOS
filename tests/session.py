@@ -263,7 +263,9 @@ def check_controls(guest):
     guest.keys("meta_l-tab")
     guest.screen("window-overview")
     offset = guest.log.stat().st_size
-    guest.keys("right ret")
+    # The six windows fill one row and half of the next. Moving down
+    # from the last column should land on the last tile in row two.
+    guest.keys("right right right down up ret")
     guest.wait("[open] IPC Flow", offset)
     offset = guest.log.stat().st_size
     guest.keys("alt-tab")
@@ -320,6 +322,18 @@ def check_motion(guest):
     guest.wait("Runtime counter = 2", guest.click(561, 565))
     guest.wait("State restored. Counter = 1", guest.click(711, 565))
     print("PASS drag repaint, workspace switching, transfer and desktop checkpoint")
+
+    for value in range(1, 5):
+        guest.wait(f"Snapshot saved. Counter = {value}", guest.click(411, 565))
+        guest.wait(f"Runtime counter = {value+1}", guest.click(561, 565))
+    guest.move(411, 565)
+    before = region(guest.screen("four-slots"), 436, 478, 450, 38)
+    time.sleep(1.1)  # Timestamps have one-second resolution.
+    guest.wait("Snapshot saved. Counter = 5", guest.click(411, 565))
+    if region(guest.screen("rolled"), 436, 478, 450, 38) == before:
+        raise RuntimeError("Saving a fifth checkpoint did not refresh the timestamps")
+    guest.wait("State restored. Counter = 2", guest.click(510, 495))
+    print("PASS checkpoint rollover and restore of oldest retained state")
 
 
 def check():
@@ -386,8 +400,19 @@ def check():
             raise RuntimeError("F12 did not hide Kernel")
         guest.keys("meta_l-spc")
         guest.screen("palette")
+        offset = guest.log.stat().st_size
         guest.keys("m e m ret")
-        guest.wait("> memory")
+        guest.wait("> memory", offset)
+        offset = guest.log.stat().st_size
+        guest.keys("meta_l-spc p s ret")
+        guest.wait("> ps", offset)
+        guest.wait("SERVICE", offset)
+        offset = guest.log.stat().st_size
+        # Results are ps, Processes and snapshot. Wrap to the last,
+        # then step back to the app.
+        guest.keys("meta_l-spc p s up up ret")
+        guest.wait("[open] Processes", offset)
+        print("PASS launcher prefix, exact command priority and arrow wraparound")
         print("PASS desktop input, process pipeline, COW history, crash rewind and intent confirmation")
     finally:
         guest.close()
