@@ -34,7 +34,8 @@ struct Task {
     } state;
     Task* next = nullptr;
     unsigned priority = 0, core = 0;
-    uint64_t deadline = 0;
+    uint64_t deadline = 0, last_attempt = 0;
+    unsigned consecutive = 0;
     abi::Role role{};
 };
 

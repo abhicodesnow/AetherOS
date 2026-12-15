@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 import socket
 import time
-from urllib.request import Request, urlopen
+from http.client import HTTPConnection, HTTPException
 
 ACTIONS = ("ps", "memory", "run", "snapshot", "rewind", "increment", "status")
 PHRASES = {
@@ -28,15 +28,23 @@ def translate(text, model=None):
         task = {"model": model, "stream": False, "options": {"temperature": 0},
                 "prompt": f"Choose exactly one command from {', '.join(ACTIONS)} or reject. "
                           f"Return only its name. User request: {text}"}
-        req = Request("http://127.0.0.1:11434/api/generate", data=json.dumps(task).encode(),
-                      headers={"Content-Type": "application/json"})
+        # Connect directly to loopback. Ignore proxy settings and redirects.
+        connection = HTTPConnection("127.0.0.1", 11434, timeout=10)
         try:
-            with urlopen(req, timeout=10) as result:
-                answer = json.loads(result.read(65536)).get("response")
+            connection.request("POST", "/api/generate", json.dumps(task),
+                               {"Content-Type": "application/json"})
+            result = connection.getresponse()
+            if result.status != 200:
+                return "reject"
+            body = result.read(65537)
+            if len(body) <= 65536:
+                answer = json.loads(body).get("response")
                 if isinstance(answer, str) and answer.strip() in ACTIONS:
                     return answer.strip()
-        except (OSError, ValueError, AttributeError):
+        except (HTTPException, OSError, ValueError, AttributeError, RecursionError):
             pass
+        finally:
+            connection.close()
     return "reject"
 
 

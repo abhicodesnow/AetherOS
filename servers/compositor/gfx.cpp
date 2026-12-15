@@ -6,10 +6,10 @@ namespace gfx {
 int width, height;
 namespace {
 constexpr int max_w = 1440, max_h = 900;
-alignas(64) Color previous[max_w * max_h];
-alignas(64) Color panes[max_w * max_h];
-alignas(64) Color background[max_w * max_h], surface[max_w * max_h];
-alignas(64) Color reduced[max_w * max_h / 16], horizontal[max_w * max_h / 16];
+[[gnu::section(".pixels")]] alignas(64) Color previous[max_w * max_h];
+[[gnu::section(".pixels")]] alignas(64) Color panes[max_w * max_h];
+[[gnu::section(".pixels")]] alignas(64) Color background[max_w * max_h], surface[max_w * max_h];
+[[gnu::section(".pixels")]] alignas(64) Color reduced[max_w * max_h / 16], horizontal[max_w * max_h / 16];
 abi::Screen screen;
 Rect regions[32];
 unsigned count;

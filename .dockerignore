@@ -3,7 +3,7 @@
 !Makefile
 !README.md
 !docs/
-!docs/*.md
+!docs/**
 !LICENSE
 !boot/
 !kernel/
@@ -13,4 +13,3 @@
 !assets/
 !tests/
 !tools/
-docs/media/

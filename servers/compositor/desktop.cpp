@@ -283,9 +283,13 @@ void notification() {
     x += (banner_offset-4)/2;
     box({x,y,390,56},13,0x241626,253,red,174);
     dot(x+21,y+26,5,red);
-    label(x+38,y+22,"Disk driver recovered",body,white);
-    label(x+38,y+42,String{}.add("Page fault at 0x0   /   restart ")
-          .num(stats.restart_us).add(" us").data,mono_s,muted);
+    auto role = Role(stats.restart_role);
+    label(x+38,y+22,role == Role::disk ? "Disk driver recovered" :
+                    role == Role::serial ? "Serial driver recovered" :
+                    role == Role::input ? "Input driver recovered" : "Runtime restarted",body,white);
+    label(x+38,y+42,String{}.add(stats.fault_vector == 14 ? "Page fault at 0x" : "Fault at 0x")
+          .hex(stats.fault_address).add("   /   restart ").num(stats.restart_us).add(" us").data,
+          mono_s,muted,336);
 }
 void draw(bool repaint = false) {
     if (full) {

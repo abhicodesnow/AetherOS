@@ -23,11 +23,13 @@ test: all
 	build/core-test
 	clang++ -std=c++20 -Wall -Wextra -Werror -Iuserspace tests/wasm.cpp userspace/wasm/interpreter.cpp -o build/wasm-test
 	build/wasm-test
+	python3 tests/intent_bridge.py
 	python3 tests/boot.py
 	python3 tests/session.py
 
 bench: all
 	python3 tests/bench.py
+	python3 tools/report.py
 
 demo: all
 	python3 tools/record.py

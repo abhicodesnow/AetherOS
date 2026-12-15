@@ -34,6 +34,10 @@ struct Buffer {
         if (value >= 10 || digits > 1) num(value / 10, digits > 1 ? digits - 1 : 1);
         return add(char('0' + value % 10));
     }
+    Buffer& hex(uint64_t value) {
+        if (value >= 16) hex(value / 16);
+        return add("0123456789abcdef"[value % 16]);
+    }
     Buffer& pad(unsigned pos) {
         while (used < pos && used + 1 < N) add(' ');
         return *this;

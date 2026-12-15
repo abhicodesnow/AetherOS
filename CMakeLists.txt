@@ -59,6 +59,7 @@ add_custom_target(iso ALL DEPENDS aether.iso)
 add_executable(user.elf
     userspace/start.asm
     userspace/init.cpp
+    userspace/apps/embedded.asm
     userspace/shell.cpp
     userspace/wasm/interpreter.cpp
     userspace/wasm/host.cpp
@@ -87,6 +88,7 @@ add_custom_command(OUTPUT demo.wasm
     COMMAND ${WASM_LD} --no-entry --export=run --strip-all --initial-memory=131072
         hello.o -o demo.wasm
     DEPENDS userspace/apps/hello.c VERBATIM)
+set_property(SOURCE userspace/apps/embedded.asm PROPERTY OBJECT_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/demo.wasm)
 add_custom_command(OUTPUT seed.img
     COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tools/disk.py seed.img demo.wasm
     DEPENDS tools/disk.py demo.wasm VERBATIM)

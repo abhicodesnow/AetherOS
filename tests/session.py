@@ -1,5 +1,6 @@
 """Exercise the real compositor, keyboard, intent bridge and runtime in QEMU."""
 import os
+import re
 from pathlib import Path
 import signal
 import socket
@@ -12,16 +13,16 @@ from boot import ROOT, BUILD
 
 
 class Guest:
-    def __init__(self):
+    def __init__(self, *options):
         self.temp = tempfile.TemporaryDirectory()
         self.socket = Path(self.temp.name) / "monitor"
-        self.log = BUILD / "desktop.log"
+        self.log = BUILD / ("iso-only.log" if "--iso-only" in options else "desktop.log")
         self.log_file = self.log.open("wb")
         env = dict(os.environ)
         env.pop("AETHER_MODEL", None)
         self.start = time.perf_counter()
         self.proc = subprocess.Popen(
-            [sys.executable, ROOT / "tools/qemu.py", "--monitor", self.socket, "--disposable"],
+            [sys.executable, ROOT / "tools/qemu.py", "--monitor", self.socket, "--disposable", *options],
             stdin=subprocess.PIPE, stdout=self.log_file, stderr=subprocess.STDOUT, env=env, start_new_session=True)
         self.monitor = socket.socket(socket.AF_UNIX)
         self.monitor.settimeout(4)
@@ -151,6 +152,17 @@ def check():
         guest.serial("intent unknown operation", "No permitted plan")
         guest.serial("fault disk", "[supervisor] disk restarted")
         guest.serial("run", "Hello from WebAssembly")
+        guest.serial("fault serial", "[supervisor] serial restarted")
+        guest.serial("intent show memory", "Preview  memory")
+        guest.serial("no", "Plan cancelled.")
+        guest.serial("fault input", "[supervisor] input restarted")
+        guest.serial("status", "CPUs")
+        guest.serial("fault wasm", "[supervisor] wasm restarted")
+        guest.serial("increment", "Runtime counter = 2")
+        for service in ("disk", "serial", "input", "wasm"):
+            sample = re.search(rf"\[supervisor\] {service} restarted us=(\d+)", guest.log.read_text())
+            if not sample or int(sample[1]) >= 100000:
+                raise RuntimeError(f"Missing or slow restart of {service}")
         guest.keys("f12")
         hidden = guest.screen("expanded")
         # HUD off expands the terminal across its old right boundary.
@@ -168,3 +180,13 @@ def check():
 
 if __name__ == "__main__":
     check()
+    guest = Guest("--iso-only")
+    try:
+        guest.connect()
+        guest.wait("[vfs] disk unavailable, using /ram/DEMO.WAS")
+        guest.serial("snapshot", "Snapshot saved. Counter = 1")
+        guest.serial("increment", "Runtime counter = 2")
+        guest.serial("rewind", "State restored. Counter = 1")
+        print("PASS standalone ISO with RAM-backed application")
+    finally:
+        guest.close()

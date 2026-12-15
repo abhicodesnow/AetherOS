@@ -10,6 +10,7 @@ int write_console(const uint8_t* text, uint32_t length) {
 
 bool run_demo() {
     int length = vfs::request("/disk/DEMO.WAS");
+    if (length < 0) length = vfs::request("/ram/DEMO.WAS");
     if (length < 8 || unsigned(length) > sizeof(module)) return false;
     // Copy the shared VFS response once so peers cannot race validation.
     __builtin_memcpy(module, reinterpret_cast<void*>(abi::files_va), length);

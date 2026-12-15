@@ -5,9 +5,10 @@ void input_server();
 void serial_server();
 bool run_demo();
 #include <aether/vfs.hpp>
-void vfs_server();
+void vfs_server(bool disk_present);
 void disk_server(unsigned long);
 #include "system.hpp"
+#include "text.hpp"
 #include <aether/ring.hpp>
 
 namespace {
@@ -57,14 +58,29 @@ void client(Word rounds) {
     auto bulk_elapsed = cycles() - bulk_start;
     check(call(Call::revoke, memory) == 0);
 
-    volatile Word state = 99;
-    auto result = call(Call::checkpoint, checkpoint);
-    if (result == 0) {
-        state = 88;
-        call(Call::rewind, checkpoint);
-        check(false);
+    const bool measure = rounds == 1000000;
+    auto* pages = reinterpret_cast<volatile unsigned*>(0x20000000);
+    for (unsigned trial = 0; trial < (measure ? 5u : 1u); ++trial) {
+        volatile Word state = 99;
+        if (measure) {
+            // Re-establish writable mappings after each rewind, outside the timer.
+            for (unsigned i = 0; i < 1024; ++i) pages[i * 1024] = i;
+        }
+        auto before = cycles();
+        auto result = call(Call::checkpoint, checkpoint);
+        auto ticks = cycles() - before;
+        if (result == 0) {
+            if (measure) {
+                sys::print(text::String{}.add("[snapshot] private_mib=4 cycles=").num(ticks).add('\n').data);
+                pages[1023 * 1024] = 0;
+            }
+            state = 88;
+            call(Call::rewind, checkpoint);
+            check(false);
+        }
+        check(result == restored && state == 99);
+        if (measure) check(pages[1023 * 1024] == 1023);
     }
-    check(result == restored && state == 99);
     sys::print("[user] checkpoint registers+stack restored\n");
     auto start = cycles();
     for (Word i = 0; i < rounds; ++i) {
@@ -114,7 +130,7 @@ extern "C" void user_main(abi::Role role, abi::Word rounds) {
     if (role == abi::Role::input) input_server();
     if (role == abi::Role::serial) serial_server();
     if (role == abi::Role::disk) disk_server(rounds);
-    if (role == abi::Role::vfs) vfs_server();
+    if (role == abi::Role::vfs) vfs_server(rounds != 0);
     if (role == abi::Role::wasm) {
         check(vfs::map_buffer());
         if (!rounds) runtime_server();

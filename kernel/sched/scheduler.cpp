@@ -41,8 +41,8 @@ uint64_t busy[cpu::max_cores];
 bool service_mode;
 unsigned restarts;
 uint64_t last_restart_us;
-uint64_t last_attempt;
-unsigned consecutive;
+uint64_t last_address, last_vector, last_role;
+bool disk_inflight, disk_error;
 Task tasks[24];
 cap::Object controls[24];
 unsigned used;
@@ -98,7 +98,16 @@ void spawn(Role role, unsigned core, Word argument) {
     if (used == 24) panic("task limit");
     unsigned id = used++;
     auto& task = tasks[id];
-    if (!load_program(task.memory, task.registers)) panic("user ELF load failed");
+    if (!load_program(task.memory, task.registers, role == Role::desktop)) panic("user ELF load failed");
+    if (role == Role::client && argument == 1000000) {
+        // Give the benchmark a populated private working set in addition to its ELF and stack.
+        for (unsigned i = 0; i < 1024; ++i) {
+            auto pa = mm::allocate();
+            if (!pa || !task.memory.map(0x20000000 + i * mm::page, pa, mm::Access::write))
+                panic("benchmark working set unavailable");
+            *mm::direct<unsigned>(pa) = i;
+        }
+    }
     task.role = role;
     task.core = core;
     task.priority = (role == Role::input || role == Role::disk) ? 0 : 1;
@@ -112,7 +121,7 @@ void spawn(Role role, unsigned core, Word argument) {
         if (test_mode) task.caps.seed(test, harness, write);
     }
     if (role == Role::client) task.caps.seed(memory, shared_page, read | write | grant | revoke);
-    if (role == Role::disk || role == Role::vfs) {
+    if (role == Role::disk || (role == Role::vfs && block.base)) {
         task.caps.seed(channel, port, read | write);
         task.caps.seed(memory, shared_page, read | write);
     }
@@ -231,6 +240,9 @@ void syscall(RunQueue& q, Task& t) {
             m.uptime = cpu::ticks();
             m.tsc_per_ms = cpu::cycles_per_ms();
             m.restart_us = __atomic_load_n(&last_restart_us, __ATOMIC_RELAXED);
+            m.fault_address = __atomic_load_n(&last_address, __ATOMIC_RELAXED);
+            m.fault_vector = __atomic_load_n(&last_vector, __ATOMIC_RELAXED);
+            m.restart_role = __atomic_load_n(&last_role, __ATOMIC_RELAXED);
             m.total = frames.total;
             m.free = frames.free;
             m.shared = frames.shared;
@@ -274,6 +286,19 @@ void syscall(RunQueue& q, Task& t) {
             return;
         case Call::driver_fault: {
             if (!t.caps.require(handle, Type::supervisor, write)) return;
+            // The other services poll from sleep on this CPU. Only redirect a
+            // suspended frame, without disturbing its queue or an active request.
+            if (f.rsi) {
+                f.rax = invalid;
+                for (auto* p = q.sleeping; p; p = p->next) {
+                    if (Word(p->role) != f.rsi || (p->role != Role::serial &&
+                        p->role != Role::input && p->role != Role::wasm)) continue;
+                    p->registers.rip = 0;
+                    f.rax = 0;
+                    break;
+                }
+                return;
+            }
             auto* disk = endpoint.receivers.head;
             if (!disk || disk->role != Role::disk) { f.rax = invalid; return; }
             endpoint.receivers.pop();
@@ -362,7 +387,14 @@ void syscall(RunQueue& q, Task& t) {
             if (!obj) return;
             if (sending && f.rsi && !t.caps.derive(f.rsi, t.attached)) return;
             auto& ep = *reinterpret_cast<ipc::Endpoint*>(obj->value);
+            if (disk_error && &ep == &endpoint && t.role == Role::vfs && !sending) {
+                disk_error = false;
+                f.rax = disconnected;
+                return;
+            }
             auto* peer = ep.match(t, sending);
+            if (service_mode && &ep == &endpoint && peer)
+                disk_inflight = (sending ? peer : &t)->role == Role::disk;
             if (peer) q.enqueue(*peer);
             return;
         }
@@ -418,24 +450,49 @@ void interrupt(InterruptFrame& frame, uint64_t address) {
             frame = t.registers;
             return;
         }
-        if (t.role == Role::disk && cpu::ticks() - last_attempt > 100) consecutive = 0;
-        if (t.role == Role::disk && consecutive < 3) {
-            ++consecutive;
-            last_attempt = cpu::ticks();
-            auto start = cpu::cycles();
+        const char* service = t.role == Role::disk ? "disk" :
+                              t.role == Role::serial ? "serial" :
+                              t.role == Role::input ? "input" :
+                              t.role == Role::wasm && !test_mode ? "wasm" : nullptr;
+        if (service && cpu::ticks() - t.last_attempt > 100) t.consecutive = 0;
+        if (service && t.consecutive < 3) {
+            ++t.consecutive;
+            t.last_attempt = cpu::ticks();
+            const auto start = cpu::cycles();
+            if (t.role == Role::disk && disk_inflight) {
+                // The disk accepted a request but never replied. Return an error
+                // instead of replaying a possibly completed disk write.
+                auto* waiter = endpoint.receivers.pop();
+                if (waiter) {
+                    waiter->registers.rax = disconnected;
+                    q.enqueue(*waiter);
+                } else disk_error = true;
+                disk_inflight = false;
+            }
             terminate(t);
-            if (!load_program(t.memory, t.registers)) panic("driver restart failed");
+            if (!load_program(t.memory, t.registers, false)) {
+                serial::write("[supervisor] insufficient memory for restart\n");
+                q.select();
+                frame = q.current->registers;
+                return;
+            }
             t.registers.rdi = Word(t.role);
-            t.registers.rsi = 1;
+            t.registers.rsi = t.role == Role::disk;
             t.state = State::running;
             t.memory.activate();
             t.fpu = {};
             t.fpu.restore();
-            frame = t.registers;
             auto us = (cpu::cycles()-start)*1000/cpu::cycles_per_ms();
             __atomic_store_n(&last_restart_us, us, __ATOMIC_RELAXED);
+            __atomic_store_n(&last_address, frame.vector == 14 ? address : frame.rip, __ATOMIC_RELAXED);
+            __atomic_store_n(&last_vector, frame.vector, __ATOMIC_RELAXED);
+            __atomic_store_n(&last_role, Word(t.role), __ATOMIC_RELAXED);
             __atomic_add_fetch(&restarts, 1, __ATOMIC_RELEASE);
-            serial::write("[supervisor] disk restarted us=");
+            frame = t.registers;
+            sync::Guard guard(serial_lock);
+            serial::write("[supervisor] ");
+            serial::write(service);
+            serial::write(" restarted us=");
             serial::decimal(us);
             serial::write("\n");
             return;
@@ -469,14 +526,14 @@ void framebuffer(const limine_framebuffer& fb) {
     service_mode = true;
     test_mode = testing;
     block = pci::discover(0x1001);
-    if (!block.base) panic("VirtIO block PCI function missing");
+    if (testing && !block.base) panic("VirtIO block PCI function missing");
     for (unsigned i = 0; i < shared_pages; ++i) {
         bulk[i] = mm::allocate();
         file_pages[i] = mm::allocate();
         if (!bulk[i] || !file_pages[i]) panic("no service shared frames");
     }
-    spawn(Role::disk, 0, testing ? 0 : 1);
-    spawn(Role::vfs, 0, 0);
+    if (block.base) spawn(Role::disk, 0, testing ? 0 : 1);
+    spawn(Role::vfs, 0, block.base != 0);
     spawn(Role::wasm, 0, testing);
     if (!testing) {
         for (auto& frame : surface_frames) {

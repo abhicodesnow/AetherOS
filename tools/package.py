@@ -9,8 +9,9 @@ ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
 FILES = ["LICENSE", "README.md", "tools/qemu.py", "tools/intent.py",
          "build/aether.iso", "build/seed.img", "build/kernel.elf", "build/user.elf",
-         "assets/SpaceGrotesk-OFL.txt", "assets/JetBrainsMono-OFL.txt",
-         "docs/desktop.md", "docs/services.md", "docs/syscalls.md"]
+         "assets/SpaceGrotesk-OFL.txt", "assets/JetBrainsMono-OFL.txt"]
+FILES.extend(str(path.relative_to(ROOT)) for path in sorted((ROOT / "docs").rglob("*"))
+             if path.is_file() and path.suffix in {".md", ".svg", ".csv", ".gif", ".mp4"})
 
 
 def package():

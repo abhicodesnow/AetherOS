@@ -15,6 +15,7 @@ BUILD = ROOT / "build"
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--desktop", action="store_true")
+    parser.add_argument("--iso-only", action="store_true")
     parser.add_argument("--disposable", action="store_true")
     parser.add_argument("--monitor", type=Path)
     parser.add_argument("--debug", action="store_true")
@@ -30,14 +31,14 @@ def main():
                "-boot", "d", "-cdrom", str(args.image), "-no-reboot",
                "-display", "gtk" if args.desktop else "none", "-serial", "stdio",
                "-monitor", f"unix:{args.monitor},server=on,wait=off" if args.monitor else "none"]
-        if not args.test:
+        if not args.test and not args.iso_only:
             path = Path(temp) / "intent.sock"
             cmd += ["-device", "virtio-serial-pci,disable-modern=on,max_ports=1",
                     "-chardev", f"socket,path={path},server=on,wait=off,id=bridge",
                     "-device", "virtconsole,chardev=bridge"]
             threading.Thread(target=intent.serve, args=(path, os.getenv("AETHER_MODEL")),
                              daemon=True).start()
-        if not args.test or "storage" in args.image.name:
+        if not args.iso_only and (not args.test or "storage" in args.image.name):
             disk = ROOT / "state" / "aether.img"
             if args.test or args.disposable:
                 disk = Path(temp) / "test.img"

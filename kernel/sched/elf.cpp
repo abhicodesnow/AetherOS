@@ -18,7 +18,7 @@ struct Program {
 };
 static_assert(sizeof(Header) == 64 && sizeof(Program) == 56);
 
-bool load(mm::Space& space, InterruptFrame& initial, uint64_t size) {
+bool load(mm::Space& space, InterruptFrame& initial, uint64_t size, bool compositor) {
     const auto& header = *reinterpret_cast<const Header*>(user_elf);
     if (size < sizeof(Header) || __builtin_memcmp(header.ident, "\177ELF\2\1\1", 7) ||
         header.type != 2 || header.machine != 62 || header.stride != sizeof(Program) ||
@@ -28,6 +28,7 @@ bool load(mm::Space& space, InterruptFrame& initial, uint64_t size) {
     for (unsigned i = 0; i < header.count; ++i) {
         const auto& p = program[i];
         if (p.type != 1 || !p.memsz) continue;
+        if ((p.flags & 0x00100000) && !compositor) continue;
         if ((p.flags & 3) == 3 || !(p.flags & 4) || (p.va & mm::page_mask) ||
             p.filesz > p.memsz || p.offset > size || p.filesz > size - p.offset ||
             p.va >= mm::user_end || p.memsz > mm::user_end - p.va) return false;
@@ -70,9 +71,9 @@ bool load(mm::Space& space, InterruptFrame& initial, uint64_t size) {
 }
 }
 
-bool load_program(mm::Space& space, InterruptFrame& initial) {
+bool load_program(mm::Space& space, InterruptFrame& initial, bool compositor) {
     if (!space.create()) return false;
-    if (load(space, initial, uint64_t(user_elf_end) - uint64_t(user_elf))) return true;
+    if (load(space, initial, uint64_t(user_elf_end) - uint64_t(user_elf), compositor)) return true;
     space.destroy();
     return false;
 }

@@ -31,6 +31,14 @@ def memory():
 def ipc():
     boot("ping")
     log = (BUILD / "UEFI64-ping.log").read_text()
+    times = [int(n) for n in re.findall(r"\[snapshot\] private_mib=4 cycles=(\d+)", log)]
+    if len(times) != 5 or min(times) <= 0:
+        raise RuntimeError("Expected five live checkpoint samples")
+    with (BUILD / "checkpoint.csv").open("w", newline="") as output:
+        writer = csv.writer(output)
+        writer.writerow(["private_MiB", "cycles", "tsc_per_ms"])
+        writer.writerows((4, ticks, frequency(log)) for ticks in times)
+    print(f"4 MiB live checkpoint median {median(times)*1000/frequency(log):.2f} us")
     with (BUILD / "ipc.csv").open("w", newline="") as output:
         writer = csv.writer(output)
         writer.writerow(["bytes", "rounds", "cycles", "cycles_per_round", "tsc_per_ms"])

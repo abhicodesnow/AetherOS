@@ -12,7 +12,7 @@ jobs:
       - run: docker run --rm --network none aetheros make test
       - name: Package bootable artifacts
         run: |
-          id=$(docker create aetheros python3 tools/package.py)
+          id=$(docker create --network none aetheros python3 tools/package.py)
           docker start --attach "$id"
           docker cp "$id:/aether/build/AetherOS-x86_64.tar.gz" .
           docker rm "$id"
@@ -21,3 +21,29 @@ jobs:
           name: aetheros-x86_64
           path: AetherOS-x86_64.tar.gz
           if-no-files-found: error
+      - name: Benchmark the main branch on KVM when available
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          if [ ! -c /dev/kvm ]; then
+            echo "KVM unavailable on this runner" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          mkdir -p results
+          id=$(docker create --network none --device=/dev/kvm -e AETHER_ACCEL=kvm aetheros make bench)
+          trap 'docker rm -f "$id"' EXIT
+          docker start --attach "$id"
+          for file in memory.csv memory.svg ipc.csv ipc.svg frames.csv desktop.csv checkpoint.csv; do
+            docker cp "$id:/aether/build/$file" results/
+          done
+          {
+            echo "$GITHUB_SHA"
+            lscpu | grep 'Model name'
+            docker run --rm --network none aetheros qemu-system-x86_64 --version
+            docker run --rm --network none aetheros clang++ --version
+          } > results/host.txt
+          cat results/desktop.csv results/checkpoint.csv results/ipc.csv results/frames.csv
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('results/*.csv') != ''
+        with:
+          name: kvm-benchmarks
+          path: results/

@@ -137,6 +137,8 @@ struct RamFile {
 };
 RamFile ram[8];
 FAT32 volume;
+bool mounted;
+extern "C" const uint8_t embedded_demo[], embedded_demo_end[];
 
 bool name83(const char* text, char* out) {
     __builtin_memset(out, ' ', 11);
@@ -161,6 +163,7 @@ int request(const char* path, bool writing, Word size) {
     if (size > vfs::maximum) return -1;
     char name[12]{};
     if (!__builtin_memcmp(path, "/disk/", 6) && name83(path + 6, name)) {
+        if (!mounted) return -1;
         if (writing && !__builtin_memcmp(name, "DEMO    WAS", 11)) return -1;
         return writing ? volume.save(name, size) : volume.load(name);
     }
@@ -180,12 +183,18 @@ int request(const char* path, bool writing, Word size) {
 }
 }
 
-void vfs_server() {
-    if (!vfs::map_buffer() || sys::call(Call::map, memory, shared_va, write) || !volume.mount()) {
-        sys::print("[vfs] mount failed\n");
-        sys::exit();
+void vfs_server(bool disk_present) {
+    if (!vfs::map_buffer()) sys::exit();
+    mounted = disk_present && !sys::call(Call::map, memory, shared_va, write) && volume.mount();
+    if (mounted) {
+        sys::print("[vfs] mounted /disk FAT32 and /ram RamFS\n");
+    } else {
+        auto length = Word(embedded_demo_end) - Word(embedded_demo);
+        if (length > vfs::maximum) sys::exit();
+        __builtin_memcpy(buffer, embedded_demo, length);
+        if (request("/ram/DEMO.WAS", true, length) < 0) sys::exit();
+        sys::print("[vfs] disk unavailable, using /ram/DEMO.WAS\n");
     }
-    sys::print("[vfs] mounted /disk FAT32 and /ram RamFS\n");
     for (;;) {
         Message msg{};
         if (sys::exchange(Call::receive, files, msg)) sys::exit();

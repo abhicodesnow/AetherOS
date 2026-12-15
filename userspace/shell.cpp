@@ -106,10 +106,16 @@ void execute_command(char* line) {
         __atomic_store_n(&sys::bus().benchmark, 1, __ATOMIC_RELEASE);
         return emit("Measuring 120 frames in each mode...", muted);
     }
-    if (equal(name, "fault disk")) {
-        if (sys::call(Call::driver_fault, supervisor))
-            return emit("Disk service busy. Try again when idle.", red);
-        return emit("Disk fault requested. Supervisor standing by.", red);
+    if (prefix(name, "fault ")) {
+        auto target = name + 6;
+        Word role = 0;
+        if (equal(target, "input")) role = Word(Role::input);
+        else if (equal(target, "serial")) role = Word(Role::serial);
+        else if (equal(target, "wasm")) role = Word(Role::wasm);
+        else if (!equal(target, "disk")) return emit("Unknown fault target.", red);
+        if (sys::call(Call::driver_fault, supervisor, role))
+            return emit("Service unavailable or busy. Try again when idle.", red);
+        return emit("Fault requested. Supervisor standing by.", red);
     }
     if (equal(name, "help")) {
         emit("ps | where cpu=0 | sort pid    memory    status", cyan);
