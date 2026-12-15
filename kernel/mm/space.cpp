@@ -6,7 +6,7 @@ Space kernel_space;
 namespace {
 using Entry = uint64_t;
 constexpr Entry present = 1, writable = 2, user = 4, large = 128;
-constexpr Entry copy_on_write = 1 << 9, shared = 1 << 10;
+constexpr Entry copy_on_write = 1 << 9, shared = 1 << 10, device = 1 << 11;
 constexpr Entry nx = 1ull << 63, address_mask = 0x000ffffffffff000;
 constexpr unsigned shift(unsigned level) { return 12 + 9 * (level - 1); }
 uint64_t faults;
@@ -46,7 +46,7 @@ void drop(Phys frame, unsigned level) {
         Entry e = entries[i];
         if (!(e & present)) continue;
         if (level > 1) drop(e & address_mask, level - 1);
-        else release(e & address_mask);
+        else if (!(e & device)) release(e & address_mask);
     }
     release(frame);
 }
@@ -62,6 +62,8 @@ bool duplicate(Entry* src, Entry* dst, unsigned level, bool eager) {
             if (!child) return false;
             dst[i] = child | present | writable | user;
             if (!duplicate(table(e), table(child), level - 1, eager)) return false;
+        } else if (e & device) {
+            dst[i] = e;
         } else if (eager && !(e & shared)) {
             Phys copy = allocate(false);
             if (!copy) return false;
@@ -203,7 +205,31 @@ bool Space::map(uint64_t va, Phys frame, Access access, bool ipc) {
     auto* leaf = walk(root, va, true);
     if (!leaf || (*leaf & present)) return false;
     *leaf = frame | present | user | (ipc ? shared : 0) |
+            (access == Access::zero ? copy_on_write : 0) |
             (access == Access::write ? writable : 0) | (access == Access::execute ? 0 : nx);
+    invalidate(root, va);
+    return true;
+}
+
+bool Space::map_device(uint64_t va, Phys frame) {
+    if (!root || !va || va >= user_end || !frame || ((va | frame) & page_mask)) return false;
+    auto* leaf = walk(root, va, true);
+    if (!leaf || (*leaf & present)) return false;
+    // Retain the framebuffer cache policy selected by Limine.
+    auto* entries = table(kernel_space.root);
+    auto alias = direct_base + frame;
+    Entry flags = 0;
+    for (unsigned level = 4; level; --level) {
+        auto e = entries[(alias >> shift(level)) & 511];
+        if (!(e & present)) return false;
+        if (level == 1 || (e & large)) {
+            flags = e & 0x18;
+            if (e & (level == 1 ? 128 : 4096)) flags |= 128;
+            break;
+        }
+        entries = table(e);
+    }
+    *leaf = frame | present | user | writable | nx | device | flags;
     invalidate(root, va);
     return true;
 }
@@ -213,9 +239,10 @@ bool Space::unmap(uint64_t va) {
     auto* leaf = walk(root, va, false);
     if (!leaf || !(*leaf & present)) return false;
     auto frame = *leaf & address_mask;
+    bool managed = !(*leaf & device);
     *leaf = 0;
     invalidate(root, va);
-    release(frame);
+    if (managed) release(frame);
     return true;
 }
 

@@ -1,0 +1,139 @@
+"""Exercise the real compositor, keyboard, intent bridge and runtime in QEMU."""
+import os
+from pathlib import Path
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+from boot import ROOT, BUILD
+
+
+class Guest:
+    def __init__(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.socket = Path(self.temp.name) / "monitor"
+        self.log = BUILD / "desktop.log"
+        self.log_file = self.log.open("wb")
+        env = dict(os.environ)
+        env.pop("AETHER_MODEL", None)
+        self.start = time.perf_counter()
+        self.proc = subprocess.Popen(
+            [sys.executable, ROOT / "tools/qemu.py", "--monitor", self.socket, "--disposable"],
+            stdin=subprocess.PIPE, stdout=self.log_file, stderr=subprocess.STDOUT, env=env, start_new_session=True)
+        self.monitor = socket.socket(socket.AF_UNIX)
+        self.monitor.settimeout(4)
+
+    def wait(self, marker, offset=0, timeout=8):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end and self.proc.poll() is None:
+            output = self.log.read_bytes()[offset:]
+            if marker.encode() in output:
+                return
+            if b"[panic]" in output:
+                break
+            time.sleep(0.025)
+        raise RuntimeError(f"Missing {marker!r}\n{self.log.read_text(errors='replace')[-1800:]}")
+
+    def connect(self):
+        self.wait("[desktop] ready", timeout=45)
+        elapsed = time.perf_counter() - self.start
+        self.monitor.connect(str(self.socket))
+        self.read_prompt()
+        self.wait("AetherShell ready")
+        self.wait("Hello from WebAssembly")
+        print(f"Desktop ready after {elapsed:.3f}s including firmware", flush=True)
+        return elapsed
+
+    def read_prompt(self):
+        received = bytearray()
+        while not received.endswith(b"(qemu) "):
+            block = self.monitor.recv(8192)
+            if not block:
+                raise RuntimeError("QEMU monitor closed")
+            received.extend(block)
+        return received
+
+    def hmp(self, command):
+        self.monitor.sendall(command.encode() + b"\n")
+        return self.read_prompt()
+
+    def screen(self, name):
+        time.sleep(.25)
+        path = BUILD / f"{name}.ppm"
+        path.unlink(missing_ok=True)
+        self.hmp(f"screendump {path}")
+        content = path.read_bytes()
+        if not content.startswith(b"P6\n1280 800\n255\n") or len(set(content[-200000:])) < 32:
+            raise RuntimeError("Expected a rendered 1280x800 desktop")
+        return content
+
+    def serial(self, command, expected):
+        offset = self.log.stat().st_size
+        self.proc.stdin.write((command + "\n").encode())
+        self.proc.stdin.flush()
+        self.wait(expected, offset)
+
+    def keys(self, spec):
+        for key in spec.split():
+            self.hmp(f"sendkey {key} 25")
+            time.sleep(.06)
+
+    def close(self):
+        try:
+            self.monitor.sendall(b"quit\n")
+            # Keep the monitor open until QEMU has consumed the command.
+            self.proc.wait(timeout=5)
+        except (OSError, subprocess.TimeoutExpired):
+            if self.proc.poll() is None:
+                os.killpg(self.proc.pid, signal.SIGTERM)
+                self.proc.wait(timeout=5)
+        finally:
+            self.monitor.close()
+            self.log_file.close()
+            self.temp.cleanup()
+
+
+def check():
+    guest = Guest()
+    try:
+        guest.connect()
+        initial = guest.screen("desktop")
+        guest.keys("p s ret")
+        guest.wait("compositor")
+        guest.serial("ps | where name=wasm | count", "1 processes")
+        guest.serial("snapshot", "Snapshot saved. Counter = 1")
+        guest.serial("increment", "Runtime counter = 2")
+        guest.serial("snapshot", "Snapshot saved. Counter = 2")
+        guest.serial("increment", "Runtime counter = 3")
+        guest.screen("checkpoints")
+        guest.serial("rewind 1", "State restored. Counter = 1")
+        guest.serial("snapshot", "Snapshot saved. Counter = 1")
+        guest.serial("increment", "Runtime counter = 2")
+        guest.serial("crash", "State restored. Counter = 1")
+        guest.screen("recovery")
+        guest.serial("intent take a snapshot", "Confirm? [yes/no]")
+        guest.serial("no", "Plan cancelled.")
+        guest.serial("intent show memory", "Preview  memory")
+        guest.serial("yes", "frames   ")
+        guest.serial("intent unknown operation", "No permitted plan")
+        guest.serial("run", "Hello from WebAssembly")
+        guest.keys("f12")
+        hidden = guest.screen("expanded")
+        # HUD off expands the terminal across its old right boundary.
+        offset = len(initial) - 1280 * 800 * 3 + (250*1280 + 830)*3
+        if initial[offset:offset+150] == hidden[offset:offset+150]:
+            raise RuntimeError("F12 did not change the HUD")
+        guest.keys("f12 meta_l-spc")
+        guest.screen("palette")
+        guest.keys("m e m ret")
+        guest.wait("> memory")
+        print("PASS desktop input, process pipeline, COW history, crash rewind and intent confirmation")
+    finally:
+        guest.close()
+
+
+if __name__ == "__main__":
+    check()

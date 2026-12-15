@@ -5,6 +5,8 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import threading
+import intent
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / "build"
@@ -12,6 +14,9 @@ BUILD = ROOT / "build"
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--desktop", action="store_true")
+    parser.add_argument("--disposable", action="store_true")
+    parser.add_argument("--monitor", type=Path)
     parser.add_argument("--debug", action="store_true")
     parser.add_argument("--bios", action="store_true")
     parser.add_argument("--image", type=Path, default=BUILD / "aether.iso")
@@ -23,10 +28,18 @@ def main():
                "-accel", accel, "-cpu", "host" if accel == "kvm" else "max", "-nic", "none",
                "-smp", os.getenv("AETHER_CPUS", "2"),
                "-boot", "d", "-cdrom", str(args.image), "-no-reboot",
-               "-display", "none", "-serial", "stdio", "-monitor", "none"]
+               "-display", "gtk" if args.desktop else "none", "-serial", "stdio",
+               "-monitor", f"unix:{args.monitor},server=on,wait=off" if args.monitor else "none"]
+        if not args.test:
+            path = Path(temp) / "intent.sock"
+            cmd += ["-device", "virtio-serial-pci,disable-modern=on,max_ports=1",
+                    "-chardev", f"socket,path={path},server=on,wait=off,id=bridge",
+                    "-device", "virtconsole,chardev=bridge"]
+            threading.Thread(target=intent.serve, args=(path, os.getenv("AETHER_MODEL")),
+                             daemon=True).start()
         if not args.test or "storage" in args.image.name:
             disk = ROOT / "state" / "aether.img"
-            if args.test:
+            if args.test or args.disposable:
                 disk = Path(temp) / "test.img"
             disk.parent.mkdir(exist_ok=True)
             if not disk.exists():

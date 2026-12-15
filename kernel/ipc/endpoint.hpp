@@ -29,7 +29,7 @@ struct Endpoint {
         dst.r14 = src.r14;
         dst.r15 = src.r15;
         src.rax = dst.rax = 0;
-        ++delivered;
+        __atomic_add_fetch(&delivered, 1, __ATOMIC_RELAXED);
     }
 
     Task* match(Task& caller, bool sending) {

@@ -1,3 +1,8 @@
+void desktop_server();
+void runtime_server();
+void shell_server();
+void input_server();
+void serial_server();
 bool run_demo();
 #include <aether/vfs.hpp>
 void vfs_server();
@@ -104,14 +109,15 @@ void server(Word rounds) {
 }
 
 extern "C" void user_main(abi::Role role, abi::Word rounds) {
+    if (role == abi::Role::shell) shell_server();
+    if (role == abi::Role::desktop) desktop_server();
+    if (role == abi::Role::input) input_server();
+    if (role == abi::Role::serial) serial_server();
     if (role == abi::Role::disk) disk_server(rounds);
     if (role == abi::Role::vfs) vfs_server();
     if (role == abi::Role::wasm) {
         check(vfs::map_buffer());
-        if (!rounds) {
-            check(run_demo());
-            sys::exit();
-        }
+        if (!rounds) runtime_server();
         auto* data = reinterpret_cast<unsigned char*>(files_va);
         for (unsigned i = 0; i < 1100; ++i) data[i] = i;
         check(vfs::request("/disk/CHECK.BIN", true, 1100) == 1100);

@@ -39,6 +39,12 @@ void wrmsr(uint32_t msr, uint64_t value) {
 }
 
 void install_syscalls(unsigned id, uint64_t stack) {
+    uint64_t cr0, cr4;
+    asm volatile("mov %%cr0, %0" : "=r"(cr0));
+    asm volatile("mov %%cr4, %0" : "=r"(cr4));
+    asm volatile("mov %0, %%cr0" : : "r"((cr0 & ~12ull) | 2) : "memory");
+    // Userspace targets SSE2. Keep AVX disabled until XSAVE is supported.
+    asm volatile("mov %0, %%cr4" : : "r"((cr4 | 0x600) & ~(1ull << 18)) : "memory");
     cores[id].kernel_stack = stack;
     wrmsr(0xc0000102, uint64_t(&cores[id])); // IA32_KERNEL_GS_BASE
     wrmsr(0xc0000081, (0x10ull << 48) | (0x08ull << 32)); // STAR

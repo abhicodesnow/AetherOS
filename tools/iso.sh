@@ -14,6 +14,7 @@ cp "$limine"/limine-bios.sys "$limine"/limine-*-cd.bin "$root/boot/limine/"
 cp "$limine"/BOOTX64.EFI "$root/EFI/BOOT/"
 cp "$limine"/LICENSE "$root/boot/limine/LICENSE"
 cp "$(dirname "$config")/../LICENSE" "$root/LICENSE"
+cp "$(dirname "$config")"/../assets/*-OFL.txt "$root/"
 cp "$config" "$root/boot/limine/limine.conf"
 if [ "$mode" != normal ]; then
     printf '    cmdline: test=%s\n' "$mode" >> "$root/boot/limine/limine.conf"

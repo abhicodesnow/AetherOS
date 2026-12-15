@@ -1,3 +1,5 @@
+#include <limine.h>
+#include <aether/session.hpp>
 #include "arch/x86_64/pci.hpp"
 #include "scheduler.hpp"
 #include "elf.hpp"
@@ -23,6 +25,15 @@ mm::Phys file_pages[shared_pages];
 cap::Object file_region{Type::frame, Word(file_pages), 0};
 pci::Device block;
 cap::Object block_io{Type::device, Word(&block), 0};
+mm::Phys bus_frames[shared_pages];
+cap::Object bus{Type::frame, Word(bus_frames), 0};
+cap::Object monitor{Type::telemetry, 0, 0};
+cap::Object keyboard{Type::input, 0, 0};
+cap::Object video{Type::display, 0, 0};
+Screen screen;
+pci::Device bridge;
+cap::Object bridge_io{Type::device, Word(&bridge), 0};
+uint64_t busy[cpu::max_cores];
 bool service_mode;
 unsigned restarts;
 Task tasks[24];
@@ -36,6 +47,21 @@ uint64_t preemptions;
 struct RunQueue {
     Queue ready[3];
     Task* current = nullptr;
+    Task* sleeping = nullptr;
+
+    void wake() {
+        auto time = cpu::ticks();
+        auto** link = &sleeping;
+        while (*link) {
+            auto* task = *link;
+            if (time >= task->deadline) {
+                *link = task->next;
+                enqueue(*task);
+            } else {
+                link = &task->next;
+            }
+        }
+    }
 
     void enqueue(Task& task) {
         task.state = State::ready;
@@ -44,11 +70,13 @@ struct RunQueue {
 
     void select() {
         for (;;) {
+            wake();
             for (auto& queue : ready) {
                 if (auto* target = queue.pop()) {
                     current = target;
                     target->state = State::running;
                     target->memory.activate();
+                    target->fpu.restore();
                     return;
                 }
             }
@@ -65,6 +93,7 @@ void spawn(Role role, unsigned core, Word argument) {
     auto& task = tasks[id];
     if (!load_program(task.memory, task.registers)) panic("user ELF load failed");
     task.role = role;
+    task.core = core;
     task.registers.rdi = Word(role);
     task.registers.rsi = argument;
     controls[id] = {Type::process, Word(&task), 0};
@@ -85,6 +114,13 @@ void spawn(Role role, unsigned core, Word argument) {
         task.caps.seed(file_memory, file_region, read | write);
     }
     if (role == Role::wasm && test_mode) task.caps.seed(test, harness, write);
+    if (service_mode && !test_mode && role >= Role::wasm)
+        task.caps.seed(session, bus, read | write);
+    if (role == Role::input) task.caps.seed(input, keyboard, read | write);
+    if (role == Role::serial) task.caps.seed(device, bridge_io, read | write);
+    if (role == Role::desktop) task.caps.seed(display, video, write);
+    if (role == Role::desktop || role == Role::shell)
+        task.caps.seed(telemetry, monitor, read);
     queues[core].enqueue(task);
 }
 
@@ -99,26 +135,36 @@ void terminate(Task& task) {
     task.state = State::dead;
     mm::kernel_space.activate();
     task.memory.destroy();
-    task.snapshot.destroy();
+    while (task.depth) task.history[--task.depth].memory.destroy();
 }
 
 bool checkpoint_task(Task& task) {
     mm::Space saved;
     if (!task.memory.clone(saved)) return false;
-    task.snapshot.destroy();
-    task.snapshot = saved;
-    task.saved = task.registers;
-    task.saved.rax = restored;
+    if (task.depth == 4) {
+        task.history[0].memory.destroy();
+        for (unsigned i = 1; i < 4; ++i) task.history[i-1] = task.history[i];
+        --task.depth;
+    }
+    auto& entry = task.history[task.depth++];
+    entry.memory = saved;
+    entry.fpu.save();
+    entry.registers = task.registers;
+    entry.registers.rax = restored;
     return true;
 }
 
-bool rewind_task(Task& task) {
-    if (!task.snapshot.root) return false;
-    task.snapshot.activate();
+bool rewind_task(Task& task, Word number = 0) {
+    if (!task.depth || number > task.depth) return false;
+    if (!number) number = task.depth;
+    while (task.depth > number) task.history[--task.depth].memory.destroy();
+    auto& entry = task.history[--task.depth];
+    entry.memory.activate();
     task.memory.destroy();
-    task.memory = task.snapshot;
-    task.snapshot.root = 0;
-    task.registers = task.saved;
+    task.memory = entry.memory;
+    entry.memory.root = 0;
+    entry.fpu.restore();
+    task.registers = entry.registers;
     return true;
 }
 
@@ -155,6 +201,63 @@ void syscall(RunQueue& q, Task& t) {
     const auto op = Call(f.rax);
     f.rax = denied;
     switch (op) {
+        case Call::sleep:
+            t.deadline = cpu::ticks() + (f.rsi > 6000 ? 6000 : f.rsi);
+            t.state = State::sleeping;
+            t.next = q.sleeping;
+            q.sleeping = &t;
+            f.rax = 0;
+            return;
+        case Call::metrics: {
+            if (!t.caps.require(handle, Type::telemetry, read)) return;
+            auto frames = mm::stats();
+            Metrics m{};
+            m.uptime = cpu::ticks();
+            m.total = frames.total;
+            m.free = frames.free;
+            m.shared = frames.shared;
+            m.faults = mm::cow_faults();
+            m.messages = __atomic_load_n(&endpoint.delivered, __ATOMIC_RELAXED) +
+                         __atomic_load_n(&filesystem.delivered, __ATOMIC_RELAXED);
+            m.restarts = __atomic_load_n(&restarts, __ATOMIC_RELAXED);
+            m.cores = cpu::count();
+            m.tasks = used;
+            for (unsigned i = 0; i < m.cores; ++i) {
+                m.ticks[i] = cpu::local_ticks(i);
+                m.busy[i] = __atomic_load_n(busy+i, __ATOMIC_RELAXED);
+            }
+            for (unsigned i = 0; i < m.tasks; ++i) {
+                auto& task = tasks[i];
+                m.process[i] = {uint32_t(task.role), uint32_t(task.state.load()), task.core};
+            }
+            mm::occupancy(m.occupancy, sizeof(m.occupancy));
+            f.rax = t.memory.copy_out(f.rsi, &m, sizeof(m)) ? 0 : invalid;
+            return;
+        }
+        case Call::screen: {
+            if (!t.caps.require(handle, Type::display, write) || !video.value) return;
+            if (!t.memory.copy_out(f.rsi, &screen, sizeof(screen))) return;
+            auto size = Word(screen.pitch) * screen.height;
+            for (Word offset = 0; offset < size; offset += mm::page)
+                if (!t.memory.map_device(display_va + offset, video.value + offset)) return;
+            f.rax = 0;
+            return;
+        }
+        case Call::input:
+            if (t.caps.require(handle, Type::input, read) && (cpu::in8(0x3fd) & 1))
+                f.rax = cpu::in8(0x3f8);
+            return;
+        case Call::ps2:
+            if (!t.caps.require(handle, Type::input, read | write)) return;
+            if (f.rsi != 0x60 && f.rsi != 0x64) return;
+            if (f.rdx == 0) f.rax = cpu::in8(f.rsi);
+            else if (f.rdx == 1) {
+                if (f.rsi == 0x64 && f.r10 != 0x20 && f.r10 != 0x60 &&
+                    f.r10 != 0xa8 && f.r10 != 0xd4) return;
+                cpu::out8(f.rsi, f.r10);
+                f.rax = 0;
+            }
+            return;
         case Call::yield:
             f.rax = 0;
             q.enqueue(t);
@@ -229,12 +332,14 @@ void syscall(RunQueue& q, Task& t) {
         case Call::revoke:
             if (t.caps.revoke(handle)) f.rax = 0;
             return;
+        case Call::history:
         case Call::checkpoint:
         case Call::rewind: {
             auto* object = t.caps.require(handle, Type::process, write);
             if (!object || object->value != Word(&t)) return;
             if (op == Call::checkpoint) f.rax = checkpoint_task(t) ? 0 : exhausted;
-            else if (!rewind_task(t)) f.rax = invalid;
+            else if (op == Call::history) f.rax = t.depth;
+            else if (!rewind_task(t, f.rsi)) f.rax = invalid;
             return;
         }
         case Call::exit:
@@ -253,6 +358,7 @@ void interrupt(InterruptFrame& frame, uint64_t address) {
     auto& t = *q.current;
     t.registers = frame;
     if (frame.vector == cpu::timer_vector) {
+        __atomic_add_fetch(busy + cpu::index(), 1, __ATOMIC_RELAXED);
         if (!cpu::index()) ++preemptions;
         q.enqueue(t);
     } else if (frame.vector == 0x100 && frame.rip < mm::user_end) {
@@ -268,15 +374,21 @@ void interrupt(InterruptFrame& frame, uint64_t address) {
             serial::hex(address);
             serial::write("\n");
         }
+        if (t.role == Role::wasm && rewind_task(t)) {
+            frame = t.registers;
+            return;
+        }
         if (t.role == Role::disk && restarts < 3) {
             auto start = cpu::ticks();
             terminate(t);
-            ++restarts;
+            __atomic_add_fetch(&restarts, 1, __ATOMIC_RELAXED);
             if (!load_program(t.memory, t.registers)) panic("driver restart failed");
             t.registers.rdi = Word(t.role);
             t.registers.rsi = restarts;
             t.state = State::running;
             t.memory.activate();
+            t.fpu = {};
+            t.fpu.restore();
             frame = t.registers;
             serial::write("[supervisor] disk restarted ticks=");
             serial::decimal(cpu::ticks() - start);
@@ -292,8 +404,20 @@ void interrupt(InterruptFrame& frame, uint64_t address) {
         }
         terminate(t);
     }
-    if (t.state != State::running) q.select();
+    if (t.state.load() != State::running) {
+        t.fpu.save();
+        q.select();
+    }
     frame = q.current->registers;
+}
+
+void framebuffer(const limine_framebuffer& fb) {
+    if (fb.bpp != 32 || fb.red_mask_shift != 16 || fb.green_mask_shift != 8 ||
+        fb.blue_mask_shift != 0 || fb.width > 4096 || fb.height > 2160 ||
+        fb.pitch < fb.width * 4 || fb.pitch > 32768 || Word(fb.address) & mm::page_mask)
+        return;
+    video.value = Word(fb.address) - mm::direct_base;
+    screen = {uint32_t(fb.width), uint32_t(fb.height), uint32_t(fb.pitch)};
 }
 
 [[noreturn]] void services(bool testing) {
@@ -309,6 +433,18 @@ void interrupt(InterruptFrame& frame, uint64_t address) {
     spawn(Role::disk, 0, testing ? 0 : 1);
     spawn(Role::vfs, 0, 0);
     spawn(Role::wasm, 0, testing);
+    if (!testing) {
+        for (auto& frame : bus_frames) {
+            frame = mm::allocate();
+            if (!frame) panic("session frames unavailable");
+        }
+        bridge = pci::discover(0x1003);
+        if (bridge.base) spawn(Role::serial, 0, 0);
+        spawn(Role::input, 0, 0);
+        spawn(Role::shell, 0, 0);
+        if (video.value) spawn(Role::desktop, cpu::count() > 1 ? 1 : 0, 0);
+        cpu::release_cores(dispatch);
+    }
     dispatch();
 }
 

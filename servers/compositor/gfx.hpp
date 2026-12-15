@@ -1,0 +1,37 @@
+#pragma once
+#include <aether/session.hpp>
+
+namespace gfx {
+using Color = uint32_t;
+constexpr Color cyan = 0x00f0ff, violet = 0x9983ff, white = 0xe6f1ff;
+constexpr Color muted = 0x95a5c1, subtle = 0x657895, red = 0xff4878, green = 0x54e3af;
+constexpr int min(int a, int b) { return a < b ? a : b; }
+constexpr int max(int a, int b) { return a > b ? a : b; }
+constexpr int clamp(int v, int l, int h) { return min(max(v, l), h); }
+struct Rect {
+    int x, y, w, h;
+    int right() const { return x + w; }
+    int bottom() const { return y + h; }
+    bool hit(int a, int b) const { return a >= x && b >= y && a < right() && b < bottom(); }
+};
+
+enum Font { tiny, small, body, title, header, large, hero, mono_s, mono, mono_l };
+extern int width, height;
+bool init();
+void backdrop();
+void restore(Rect r);
+void flat(Rect r, Color color, int alpha = 255);
+void box(Rect r, int radius, Color color, int alpha = 255, Color rim = 0, int border = 0);
+void panel(Rect r, bool focus);
+void dot(int x, int y, int radius, Color color, int alpha = 255);
+void line(int x, int y, int end_x, int end_y, Color color, int alpha = 255);
+int measure(const char* str, Font font);
+void label(int x, int baseline, const char* str, Font font, Color color, int limit = 2000);
+void right(int x, int baseline, const char* str, Font font, Color color);
+void damage(Rect r);
+void cache_panels();
+void restore_panel(Rect r);
+void cursor(int x, int y);
+void present();
+void pulse(int x, int y, int size);
+}

@@ -9,6 +9,7 @@ namespace {
 [[gnu::used, gnu::section(".requests_start")]] volatile LIMINE_REQUESTS_START_MARKER
 REQUEST LIMINE_BASE_REVISION(2)
 REQUEST limine_mp_request topology{LIMINE_MP_REQUEST, 0, nullptr, 0};
+REQUEST limine_framebuffer_request screen{LIMINE_FRAMEBUFFER_REQUEST, 0, nullptr};
 REQUEST limine_hhdm_request hhdm{LIMINE_HHDM_REQUEST, 0, nullptr};
 REQUEST limine_memmap_request memory{LIMINE_MEMMAP_REQUEST, 0, nullptr};
 REQUEST limine_executable_address_request location{LIMINE_EXECUTABLE_ADDRESS_REQUEST, 0, nullptr};
@@ -100,5 +101,7 @@ extern "C" [[noreturn]] void kernel_main() {
         if (equal(cmdline, "test=storage")) sched::services(true);
         inject_fault(cmdline);
     }
+    if (screen.response && screen.response->framebuffer_count)
+        sched::framebuffer(*screen.response->framebuffers[0]);
     sched::services(false);
 }

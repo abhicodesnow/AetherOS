@@ -4,7 +4,7 @@
 namespace mm {
 constexpr uint64_t user_end = 1ull << 47;
 constexpr uint64_t heap_base = 0xffff900000000000;
-enum class Access { read, write, execute };
+enum class Access { read, write, execute, zero };
 
 // The caller serializes modifications. An address space runs on at most one
 // processor at a time. Kernel mappings are common to every root.
@@ -16,6 +16,7 @@ struct Space {
 
     // A successful mapping consumes one frame reference. A failed one consumes none.
     bool map(uint64_t address, Phys frame, Access access, bool shared = false);
+    bool map_device(uint64_t address, Phys frame);
     bool unmap(uint64_t address);
     Phys resolve(uint64_t address, Access required = Access::read) const;
     bool clone(Space& target, bool eager = false);

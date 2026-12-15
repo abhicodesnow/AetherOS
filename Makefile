@@ -4,13 +4,16 @@ export PATH := $(CURDIR)/.tools/usr/bin:$(PATH)
 export LD_LIBRARY_PATH := $(CURDIR)/.tools/usr/lib/x86_64-linux-gnu$(if $(LD_LIBRARY_PATH),:$(LD_LIBRARY_PATH))
 endif
 
-.PHONY: all run debug test bench clean
+.PHONY: all run desktop debug test bench clean
 all:
 	cmake -S . -B build -G Ninja
 	cmake --build build
 
 run: all
 	python3 tools/qemu.py
+
+desktop: all
+	python3 tools/qemu.py --desktop
 
 debug: all
 	python3 tools/qemu.py --debug
@@ -19,6 +22,7 @@ test: all
 	clang++ -std=c++20 -Wall -Wextra -Werror -Iuserspace tests/wasm.cpp userspace/wasm/interpreter.cpp -o build/wasm-test
 	build/wasm-test
 	python3 tests/boot.py
+	python3 tests/session.py
 
 bench: all
 	python3 tests/bench.py

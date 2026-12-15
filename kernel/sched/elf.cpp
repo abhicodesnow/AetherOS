@@ -3,6 +3,7 @@
 namespace sched {
 namespace {
 extern "C" const uint8_t user_elf[], user_elf_end[];
+mm::Phys zero;
 struct Header {
     uint8_t ident[16];
     uint16_t type, machine;
@@ -33,9 +34,12 @@ bool load(mm::Space& space, InterruptFrame& initial, uint64_t size) {
         auto mode = (p.flags & 1) ? mm::Access::execute :
                     (p.flags & 2) ? mm::Access::write : mm::Access::read;
         for (uint64_t pos = 0; pos < p.memsz; pos += mm::page) {
-            auto frame = mm::allocate();
+            bool lazy = mode == mm::Access::write && pos >= p.filesz;
+            if (lazy && !zero) zero = mm::allocate();
+            auto frame = lazy ? zero : mm::allocate();
             if (!frame) return false;
-            if (!space.map(p.va + pos, frame, mode)) {
+            if (lazy) mm::retain(frame);
+            if (!space.map(p.va + pos, frame, lazy ? mm::Access::zero : mode)) {
                 mm::release(frame);
                 return false;
             }

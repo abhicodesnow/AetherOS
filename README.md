@@ -2,7 +2,7 @@
 
 AetherOS is an experimental x86-64 operating system written in freestanding C++20 and NASM. The long-term goal is a capability-based microkernel with isolated drivers, copy-on-write process snapshots and a WebAssembly userspace.
 
-**Phase 4 · Storage and WASM** — A Ring 3 VirtIO driver and filesystem service load a compiled WebAssembly application from a FAT32 image. All output goes to the serial console. The shell and graphical desktop are future milestones.
+Run **`make desktop`** for the graphical interface or **`make run`** for a serial session. In [AetherShell](docs/desktop.md), try `snapshot`, `increment`, then `crash` to see a Ring 3 runtime recover from a saved checkpoint.
 
 ## Run in QEMU
 
@@ -27,22 +27,24 @@ AetherOS | x86_64
 [vfs] mounted /disk FAT32 and /ram RamFS
 [wasm] missing import capability denied
 Hello from WebAssembly on AetherOS!
+[desktop] ready
 ```
 
-The kernel continues taking timer interrupts after the last line. Press **Ctrl+C** to stop QEMU.
+Type `help` in the serial console after startup. Press **Ctrl+C** to stop QEMU.
 
 ### Native build on Ubuntu 24.04 or newer
 
 ```sh
-sudo apt install binutils ca-certificates clang cmake gcc libc6-dev lld make nasm ninja-build ovmf python3 qemu-system-x86 xorriso
+sudo apt install binutils ca-certificates clang cmake gcc libc6-dev lld make nasm ninja-build ovmf python3 qemu-system-x86 qemu-system-gui xorriso
 make run
 ```
 
 | Command | Result |
 | --- | --- |
 | `make` | Build `build/kernel.elf` with debug symbols and the hybrid `build/aether.iso` |
+| `make desktop` | Open the spatial desktop with keyboard and mouse input |
 | `make run` | Start QEMU with OVMF and serial output in the terminal |
-| `make test` | Boot nine guests, check diagnostics and symbolize fault traces |
+| `make test` | Boot integration guests, check diagnostics and symbolize fault traces |
 | `make bench` | Measure snapshots and IPC, saving `build/memory.csv` and `build/ipc.csv` |
 | `make debug` | Pause QEMU at reset with GDB listening on 127.0.0.1 port 1234 |
 | `make clean` | Remove build outputs and the downloaded Limine source |

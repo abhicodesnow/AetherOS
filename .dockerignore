@@ -7,5 +7,6 @@
 !include/
 !userspace/
 !servers/
+!assets/
 !tests/
 !tools/

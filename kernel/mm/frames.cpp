@@ -79,6 +79,18 @@ void init_frames(const limine_memmap_response& map, uint64_t offset) {
     counts.total = counts.free;
 }
 
+void occupancy(uint8_t* out, unsigned size) {
+    sync::Guard guard(lock);
+    for (unsigned i = 0; i < size; ++i) {
+        auto& g = groups[(limit * i / size) / 64];
+        unsigned free = __builtin_popcountll(g.available);
+        out[i] = 64 - free;
+        for (auto refs : g.refs) {
+            if (refs != reserved && refs > 1) out[i] |= 0x80;
+        }
+    }
+}
+
 FrameStats stats() {
     sync::Guard guard(lock);
     return counts;

@@ -1,0 +1,33 @@
+#pragma once
+#include "abi.hpp"
+#include "ring.hpp"
+
+namespace abi {
+constexpr Handle session = 9, display = 10, telemetry = 11, input = 12;
+constexpr Word display_va = 0x40000000, session_va = 0x13000000;
+struct Screen { uint32_t width, height, pitch; };
+struct Metrics {
+    Word uptime, total, free, shared, faults, messages, restarts;
+    Word ticks[8], busy[8];
+    unsigned cores, tasks;
+    struct Process { uint32_t role, state, core; } process[24];
+    uint8_t occupancy[128];
+};
+struct Input { int16_t dx, dy; uint16_t key; uint8_t buttons; };
+constexpr unsigned hud_key = 256, launcher_key = 257, up_key = 258, down_key = 259;
+struct Text { char data[128]; uint32_t id; };
+struct Line { char data[88]; uint32_t color; };
+enum class Action : uint32_t { run, snapshot, rewind, crash, increment, first, second, third, fourth };
+struct Session {
+    Ring<Input, 128> events;
+    Ring<Text, 4> queries;
+    Ring<Text, 4> plans;
+    Ring<Text, 8> commands;
+    Ring<Line, 32> output;
+    Ring<Action, 8> actions;
+    Ring<Line, 8> results;
+    uint32_t revision, checkpoint_id, rewinds, running;
+    uint64_t snapshot_time[4];
+};
+static_assert(sizeof(Session) <= shared_pages * 4096);
+}

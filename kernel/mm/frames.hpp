@@ -17,6 +17,7 @@ struct FrameStats {
 };
 void init_frames(const limine_memmap_response& map, uint64_t offset);
 FrameStats stats();
+void occupancy(uint8_t* out, unsigned size);
 Phys allocate(bool clear = true);
 Phys dma_block(unsigned pages);
 void retain(Phys frame);
