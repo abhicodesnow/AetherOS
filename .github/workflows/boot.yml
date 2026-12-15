@@ -7,7 +7,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: docker build -t aetheros .
       - run: docker run --rm --network none aetheros make test
       - name: Package bootable artifacts
@@ -16,7 +16,7 @@ jobs:
           docker start --attach "$id"
           docker cp "$id:/aether/build/AetherOS-x86_64.tar.gz" .
           docker rm "$id"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: aetheros-x86_64
           path: AetherOS-x86_64.tar.gz
@@ -42,7 +42,7 @@ jobs:
             docker run --rm --network none aetheros clang++ --version
           } > results/host.txt
           cat results/bios.csv results/desktop.csv results/checkpoint.csv results/ipc.csv results/frames.csv
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: hashFiles('results/*.csv') != ''
         with:
           name: kvm-benchmarks
