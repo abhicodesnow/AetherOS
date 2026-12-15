@@ -28,6 +28,7 @@ add_executable(kernel.elf
     kernel/arch/x86_64/entry.asm
     kernel/arch/x86_64/serial.cpp
     kernel/arch/x86_64/interrupts.cpp
+    kernel/arch/x86_64/smp.cpp
     kernel/arch/x86_64/apic.cpp)
 target_compile_definitions(kernel.elf PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:LIMINE_API_REVISION=2>")
 target_include_directories(kernel.elf PRIVATE kernel)
@@ -48,3 +49,15 @@ add_custom_command(OUTPUT aether.iso
         ${CMAKE_CURRENT_SOURCE_DIR}/boot/limine.conf ${XORRISO}
     DEPENDS kernel.elf limine-install tools/iso.sh boot/limine.conf LICENSE VERBATIM)
 add_custom_target(iso ALL DEPENDS aether.iso)
+
+# Build a separate lower-half ELF. Keep symbols for tracing user faults.
+add_executable(user.elf userspace/start.asm userspace/init.cpp kernel/runtime.cpp)
+target_include_directories(user.elf PRIVATE include userspace)
+target_compile_options(user.elf PRIVATE
+    "$<$<COMPILE_LANGUAGE:CXX>:-std=c++20;-ffreestanding;-fno-exceptions;-fno-rtti;-fno-stack-protector;-fno-pic;-mno-red-zone;-mgeneral-regs-only;-fno-omit-frame-pointer;-Wall;-Wextra;-Werror;-O2;-g>")
+set(user_script ${CMAKE_CURRENT_SOURCE_DIR}/userspace/link.ld)
+set_property(TARGET user.elf PROPERTY LINK_DEPENDS ${user_script})
+target_link_options(user.elf PRIVATE -T ${user_script} -z max-page-size=4096 --fatal-warnings)
+set_property(SOURCE kernel/sched/image.asm PROPERTY OBJECT_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/user.elf)
+target_sources(kernel.elf PRIVATE kernel/sched/image.asm kernel/sched/elf.cpp kernel/sched/scheduler.cpp)
+target_include_directories(kernel.elf PRIVATE include)

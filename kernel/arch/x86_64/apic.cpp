@@ -1,9 +1,10 @@
+#include "smp.hpp"
 #include "cpu.hpp"
 
 namespace {
 using Byte = const uint8_t;
 volatile uint32_t* lapic;
-uint64_t tick_count;
+uint32_t timer_period;
 
 template<typename T>
 T read(Byte* address) {
@@ -145,16 +146,25 @@ void cpu::start_timer(uint64_t rsdp, uint64_t hhdm) {
     lapic[0x80 / 4] = 0;
     lapic[timer_lvt] = (1 << 16) | timer_vector;
     lapic[0x3e0 / 4] = 3; // divide by 16
-    const auto period = calibrate();
+    timer_period = calibrate();
+    start_local_timer();
+}
+
+uint32_t cpu::apic_id() { return lapic ? lapic[0x20 / 4] >> 24 : 0; }
+
+void cpu::start_local_timer() {
+    lapic[0xf0 / 4] = 0x100 | spurious_vector;
+    lapic[0x80 / 4] = 0;
+    lapic[0x3e0 / 4] = 3;
     lapic[timer_lvt] = (1 << 17) | timer_vector;
-    lapic[initial] = period;
+    lapic[initial] = timer_period;
 }
 
 void cpu::timer_interrupt() {
-    __atomic_add_fetch(&tick_count, 1, __ATOMIC_RELAXED);
+    local_tick();
     lapic[0xb0 / 4] = 0; // EOI
 }
 
 uint64_t cpu::ticks() {
-    return __atomic_load_n(&tick_count, __ATOMIC_RELAXED);
+    return local_ticks(0);
 }

@@ -88,9 +88,26 @@ uint64_t cr4() {
 void readonly_alias(Phys physical) {
     auto va = direct_base + physical;
     auto* entries = table(kernel_space.root);
+    // AP startup still executes inside Limine's HHDM. Copy the page-table
+    // path before modifying it, including when the boot map uses 4 KiB pages.
+    auto* original = table(current());
     for (unsigned level = 4; level > 1; --level) {
         Entry& link = entries[(va >> shift(level)) & 511];
         if (!(link & present)) panic("missing direct mapping");
+        if (original) {
+            auto inherited = original[(va >> shift(level)) & 511];
+            if (inherited & large) {
+                original = nullptr;
+            } else {
+                original = table(inherited);
+                if (original == table(link)) {
+                    auto copy = allocate(false);
+                    if (!copy) panic("cannot copy boot mapping");
+                    __builtin_memcpy(table(copy), original, page);
+                    link = (link & ~address_mask) | copy;
+                }
+            }
+        }
         if (link & large) {
             Phys child = allocate(false);
             if (!child) panic("cannot split direct mapping");

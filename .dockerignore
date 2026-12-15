@@ -4,5 +4,7 @@
 !LICENSE
 !boot/
 !kernel/
+!include/
+!userspace/
 !tests/
 !tools/

@@ -18,7 +18,7 @@ inline uint8_t in8(uint16_t port) {
     halt();
 }
 
-void install_tables();
+void install_tables(unsigned id = 0);
 void inject_double_fault();
 constexpr uint8_t timer_vector = 0x40;
 constexpr uint8_t spurious_vector = 0xff;

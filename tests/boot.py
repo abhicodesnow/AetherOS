@@ -1,4 +1,5 @@
 """Check both QEMU's exit port and kernel output for every guest."""
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -54,6 +55,16 @@ def boot(mode, bios=False):
         valid &= marker in output
     ticks = re.search(r"\[timer\] LAPIC ticks=(\d+)", output)
     valid &= bool(ticks and int(ticks[1]) >= 3)
+    cpus = min(int(os.getenv("AETHER_CPUS", "2")), 8)
+    valid &= f"[smp] CPUs online={cpus}" in output
+    if mode in ("ipc", "ping"):
+        rounds = 1000000 if mode == "ping" else 1024
+        valid &= f"[ipc] bytes=64 rounds={rounds} cycles=" in output
+        valid &= "[ipc] bytes=4096 rounds=1024 cycles=" in output
+        valid &= "[user] checkpoint registers+stack restored" in output
+        valid &= "[user] IPC grant, attenuation, revocation and shared ring ok" in output
+        valid &= output.count("[isolated] user exception=14") == 3
+        valid &= f"workers={cpus - 1}" in output
     if mode in ("memory", "bench"):
         valid &= "[mm] slab objects=100000 leaked_frames=0" in output
         valid &= "[mm] COW fault=1 rollback=ok leaked_frames=0" in output
@@ -81,6 +92,7 @@ if __name__ == "__main__":
     check_elf()
     boot("boot")
     boot("memory")
+    boot("ipc")
     for test in FAULTS:
         boot(test)
     boot("boot", bios=True)

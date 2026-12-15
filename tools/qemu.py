@@ -21,6 +21,7 @@ def main():
         accel = os.getenv("AETHER_ACCEL", "tcg")
         cmd = ["qemu-system-x86_64", "-machine", "q35", "-m", "256M",
                "-accel", accel, "-cpu", "host" if accel == "kvm" else "max", "-nic", "none",
+               "-smp", os.getenv("AETHER_CPUS", "2"),
                "-boot", "d", "-cdrom", str(args.image), "-no-reboot",
                "-display", "none", "-serial", "stdio", "-monitor", "none"]
         if not args.bios:

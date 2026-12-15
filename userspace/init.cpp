@@ -1,0 +1,118 @@
+#include "system.hpp"
+#include <aether/ring.hpp>
+
+namespace {
+using namespace abi;
+using sys::call;
+using sys::exchange;
+struct Block { Word words[512]; };
+using Queue = Ring<Block, 2>;
+static_assert(sizeof(Queue) <= shared_pages * 4096);
+auto* const ring = reinterpret_cast<Queue*>(shared_va);
+
+void check(bool result) {
+    if (!result) {
+        sys::print("[user] assertion failed\n");
+        call(Call::finish, test, 1);
+        __builtin_trap();
+    }
+}
+
+Word cycles() {
+    uint32_t a, d;
+    asm volatile("lfence; rdtsc; lfence" : "=a"(a), "=d"(d) : : "memory");
+    return Word(a) | (Word(d) << 32);
+}
+
+void client(Word rounds) {
+    check(call(Call::map, 0xffffffff, shared_va, write) == denied);
+    for (Word i = 0; i < shared_pages; ++i)
+        check(call(Call::map, memory, shared_va + 4096*i, write, i) == 0);
+    check(call(Call::map, memory, shared_va + 4096, execute) == denied);
+    Word epoch = call(Call::ticks);
+    while (Word(call(Call::ticks)) == epoch) asm volatile("pause");
+    Message m{};
+    m.transfer = memory | (Word(execute) << 32);
+    check(exchange(Call::send, channel, m) == denied);
+    m.transfer = memory | (Word(read | write) << 32);
+    Block block{};
+    auto bulk_start = cycles();
+    for (Word i = 0; i < 1024; ++i) {
+        block.words[0] = i;
+        block.words[511] = ~i;
+        check(ring->push(block));
+        check(exchange(Call::send, channel, m) == 0);
+        check(exchange(Call::receive, channel, m) == 0);
+        check(ring->pop(block) && block.words[0] == ~i && block.words[511] == i);
+    }
+    auto bulk_elapsed = cycles() - bulk_start;
+    check(call(Call::revoke, memory) == 0);
+
+    volatile Word state = 99;
+    auto result = call(Call::checkpoint, checkpoint);
+    if (result == 0) {
+        state = 88;
+        call(Call::rewind, checkpoint);
+        check(false);
+    }
+    check(result == restored && state == 99);
+    sys::print("[user] checkpoint registers+stack restored\n");
+    auto start = cycles();
+    for (Word i = 0; i < rounds; ++i) {
+        for (Word j = 0; j < 8; ++j) m.data[j] = i * 8 + j;
+        check(exchange(Call::send, channel, m) == 0);
+        check(exchange(Call::receive, channel, m) == 0);
+        for (Word j = 0; j < 8; ++j) check(m.data[j] == ~(i * 8 + j));
+    }
+    auto elapsed = cycles() - start;
+    call(Call::finish, test, 0, elapsed, rounds, bulk_elapsed);
+    sys::exit();
+}
+
+void server(Word rounds) {
+    Message m{};
+    check(exchange(Call::receive, channel, m) == 0);
+    const auto token = m.transfer;
+    check(token && call(Call::revoke, token) == denied);
+    for (Word i = 0; i < shared_pages; ++i)
+        check(call(Call::map, token, shared_va + 4096*i, write, i) == 0);
+    m.transfer = 0;
+    Block block;
+    for (Word i = 0; i < 1024; ++i) {
+        if (i) check(exchange(Call::receive, channel, m) == 0);
+        check(ring->pop(block) && block.words[0] == i && block.words[511] == ~i);
+        block.words[0] = ~i;
+        block.words[511] = i;
+        check(ring->push(block));
+        check(exchange(Call::send, channel, m) == 0);
+    }
+    for (Word i = 0; i < rounds; ++i) {
+        check(exchange(Call::receive, channel, m) == 0);
+        if (!i) {
+            check(call(Call::map, token, shared_va + 4 * 4096, read) == denied);
+            sys::print("[user] IPC grant, attenuation, revocation and shared ring ok\n");
+        }
+        for (auto& word : m.data) word = ~word;
+        check(exchange(Call::send, channel, m) == 0);
+    }
+    sys::exit();
+}
+}
+
+extern "C" void user_main(abi::Role role, abi::Word rounds) {
+    if (role == abi::Role::client) client(rounds);
+    if (role == abi::Role::server) server(rounds);
+    if (role == abi::Role::isolation) {
+        asm volatile("mov (%%rax), %%rax" : : "a"(0) : "memory");
+    }
+    if (role == abi::Role::nx) {
+        asm volatile("jmp *%%rsp" : : : "memory");
+    }
+    if (role == abi::Role::readonly) {
+        asm volatile("movb $0, (%%rax)" : : "a"(0x400000) : "memory");
+    }
+    if (role == abi::Role::worker) {
+        sys::print("[user] secondary core online\n");
+    }
+    sys::exit();
+}

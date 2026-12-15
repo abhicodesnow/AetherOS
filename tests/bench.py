@@ -23,5 +23,18 @@ def memory():
         print(f"{size:3} {median(row[1] for row in rows):19,} {median(row[2] for row in rows):25,}")
 
 
+def ipc():
+    boot("ping")
+    log = (BUILD / "UEFI64-ping.log").read_text()
+    with (BUILD / "ipc.csv").open("w", newline="") as output:
+        writer = csv.writer(output)
+        writer.writerow(["bytes", "rounds", "cycles", "cycles_per_round"])
+        for row in re.findall(r"\[ipc\] bytes=(\d+) rounds=(\d+) cycles=(\d+)", log):
+            size, rounds, cycles = map(int, row)
+            writer.writerow([size, rounds, cycles, cycles / rounds])
+            print(f"{size} B, {rounds:,} rounds, {cycles / rounds:,.1f} guest cycles/round")
+
+
 if __name__ == "__main__":
     memory()
+    ipc()

@@ -1,3 +1,5 @@
+#include "sched/scheduler.hpp"
+#include "arch/x86_64/smp.hpp"
 #include <limine.h>
 #include "mm/space.hpp"
 #include "arch/x86_64/cpu.hpp"
@@ -6,6 +8,7 @@ namespace {
 #define REQUEST [[gnu::used, gnu::section(".requests")]] volatile
 [[gnu::used, gnu::section(".requests_start")]] volatile LIMINE_REQUESTS_START_MARKER
 REQUEST LIMINE_BASE_REVISION(2)
+REQUEST limine_mp_request topology{LIMINE_MP_REQUEST, 0, nullptr, 0};
 REQUEST limine_hhdm_request hhdm{LIMINE_HHDM_REQUEST, 0, nullptr};
 REQUEST limine_memmap_request memory{LIMINE_MEMMAP_REQUEST, 0, nullptr};
 REQUEST limine_executable_address_request location{LIMINE_EXECUTABLE_ADDRESS_REQUEST, 0, nullptr};
@@ -80,6 +83,7 @@ extern "C" [[noreturn]] void kernel_main() {
     mm::init_paging(location.response->physical_base, location.response->virtual_base);
     cpu::start_timer(rsdp.response->address, offset);
     asm volatile("sti" ::: "memory");
+    cpu::start_cores(topology.response);
     while (cpu::ticks() < 3) asm volatile("hlt");
     serial::write("[timer] LAPIC ticks=");
     serial::decimal(cpu::ticks());
@@ -91,6 +95,8 @@ extern "C" [[noreturn]] void kernel_main() {
             mm::selftest(equal(cmdline, "test=bench"));
             cpu::test_exit(0x10);
         }
+        if (equal(cmdline, "test=ipc") || equal(cmdline, "test=ping"))
+            sched::start(true, equal(cmdline, "test=ping"));
         inject_fault(cmdline);
     }
     for (;;) asm volatile("hlt");
