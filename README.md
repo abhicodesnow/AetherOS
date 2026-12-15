@@ -51,6 +51,18 @@ The initial build fetches checksum-pinned Limine and stb_truetype sources. The d
 
 Read [From reset to rollback](docs/architecture.md) for the design tradeoffs, [the syscall ABI](docs/syscalls.md) for the interface, and [verification coverage](docs/verification.md) for the supported scope.
 
+## Measured on QEMU/KVM
+
+| Workload | Result |
+| --- | ---: |
+| 64-byte register IPC, mean of 1,000,000 round trips | 1.15 µs |
+| Live checkpoint with 4 MiB of private data, median of five trials | 34.58 µs |
+| Cursor presentation with frame pacing, 120 frames | 59.93 FPS |
+| Cold boot to desktop with UEFI | 2.159 s |
+| Cold boot to desktop with BIOS | 0.810 s |
+
+The default UEFI path missed the 1.5 s target. The first kernel message arrived at 1.842 s. The [benchmark notebook](docs/benchmarks/README.md) records the hardware, revision, raw samples, TCG comparison and timing boundaries.
+
 ## Test and measure
 
 | Command | Output |

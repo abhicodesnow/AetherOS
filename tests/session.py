@@ -13,14 +13,18 @@ from boot import ROOT, BUILD
 
 
 class Guest:
-    def __init__(self, *options):
+    def __init__(self, *options, model=None):
         self.temp = tempfile.TemporaryDirectory()
         self.socket = Path(self.temp.name) / "monitor"
         name = "iso-only" if "--iso-only" in options else "desktop"
+        if model:
+            name = "model"
         self.log = BUILD / (name + ("-bios" if "--bios" in options else "") + ".log")
         self.log_file = self.log.open("wb")
         env = dict(os.environ)
         env.pop("AETHER_MODEL", None)
+        if model:
+            env["AETHER_MODEL"] = model
         self.start = time.perf_counter()
         self.proc = subprocess.Popen(
             [sys.executable, ROOT / "tools/qemu.py", "--monitor", self.socket, "--disposable", *options],
@@ -78,11 +82,11 @@ class Guest:
             raise RuntimeError("Expected a rendered 1280x800 desktop")
         return content
 
-    def serial(self, command, expected):
+    def serial(self, command, expected, timeout=8):
         offset = self.log.stat().st_size
         self.proc.stdin.write((command + "\n").encode())
         self.proc.stdin.flush()
-        self.wait(expected, offset)
+        self.wait(expected, offset, timeout)
 
     def keys(self, spec):
         for key in spec.split():

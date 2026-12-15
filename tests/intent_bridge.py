@@ -17,6 +17,8 @@ def check():
         reply = server.getresponse.return_value
         reply.status = 200
         for body, expected in [
+            (json.dumps({"response": '"memory"'}).encode(), "memory"),
+            (json.dumps({"response": '"memory" "run"'}).encode(), "reject"),
             (b'{"response":" increment "}', "increment"),
             (b'{"response":"fault disk"}', "reject"),
             (b'{"response":"memory\\nrun"}', "reject"),
@@ -26,7 +28,7 @@ def check():
         ]:
             reply.read.return_value = body
             assert intent.translate("do something", "model") == expected
-        connection.assert_called_with("127.0.0.1", 11434, timeout=10)
+        connection.assert_called_with("127.0.0.1", 11434, timeout=45)
         request = server.request.call_args.args
         assert request[:2] == ("POST", "/api/generate")
         assert json.loads(request[2])["model"] == "model"

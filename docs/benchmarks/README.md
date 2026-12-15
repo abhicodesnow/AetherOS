@@ -1,45 +1,62 @@
-# Benchmark notebook
+# AetherOS benchmark notebook
 
-**Recorded build** `0d422c8` on an Intel Core i5-12450H host with Clang 21 and QEMU 10.2.1. The q35 guest used **TCG software emulation**, two virtual CPUs, 256 MiB RAM, OVMF and a 1280 by 800 framebuffer. These are measurements from one machine. The KVM targets need a separate run on a host exposing `/dev/kvm`.
+Both runs use revision `c292bf0`, QEMU q35, two vCPUs, 256 MiB of guest RAM and a 1280 by 800 framebuffer. The KVM run used a [private hosted runner](https://github.com/abhicodesnow/AetherOS/actions/runs/49629444003) with an Intel Xeon Platinum 8370C, Ubuntu Clang 18 and QEMU 8.2.2. The local TCG run used an Intel Core i5-12450H with Clang 21 and QEMU 10.2.1. The hosts differ, so the columns describe separate runs. Their ratio cannot isolate the benefit of KVM.
+
+| Measurement | KVM | TCG |
+| --- | ---: | ---: |
+| UEFI to kernel serial banner | 1,842 ms | 1,804 ms |
+| UEFI to shell prompt | 1,899 ms | 2,038 ms |
+| UEFI to first desktop | 2,159 ms | 3,672 ms |
+| BIOS to first desktop | 810 ms | 1,541 ms |
+| Disk process reload | 0.163 ms | 3.222 ms |
+| Paced cursor presentation | 59.93 FPS | 59.78 FPS |
+| 64 B register IPC, mean | 1.15 µs | 18.26 µs |
+| 4 KiB shared ring, mean | 4.00 µs | 24.22 µs |
+| 4 MiB live checkpoint, median | 34.58 µs | 182.94 µs |
+| 4 MiB live checkpoint, slowest | 49.55 µs | 494.03 µs |
+| 4 MiB inactive COW clone, median | 26.67 µs | 121.11 µs |
+| 4 MiB eager clone, median | 1,057.27 µs | 5,618.44 µs |
+
+The **1.5 s cold-boot target** was met with SeaBIOS and missed with the default UEFI path. On the KVM runner the UEFI guest reached its first kernel message after 1.842 s. The shell followed 57 ms later. The register round trip met the 2.5 µs target. All five live checkpoint samples on each machine took under 500 µs.
 
 ## Reproduce
 
-Run `make bench` from the repository root. It writes fresh CSV files and two charts to `build/`. For hardware acceleration run `AETHER_ACCEL=kvm make bench` on a KVM-enabled x86-64 host. Keep the acceleration mode and guest configuration with any results. The guest estimates its TSC frequency using the PIT. Reported ticks are TSC units, which need not match physical CPU cycles.
+Use `make bench` for software emulation or `AETHER_ACCEL=kvm make bench` with access to `/dev/kvm`. The harness writes six CSVs and two charts to `build/`. Each guest calibrates the timestamp counter against a PIT interval. To convert a sample to microseconds, multiply TSC ticks by 1,000 and divide by the corresponding `tsc_per_ms`. The historical CSV field names use “cycles” for TSC ticks.
 
 ## Memory
 
-![Copy-on-write and eager clone comparison](memory.svg)
+![KVM address-space clone times](kvm/memory.svg)
 
-Each sample starts with fresh, writable private pages. A copy-on-write clone allocates private page tables and retains shared pages. The eager clone allocates and copies every data page. The measured interval excludes population and destruction. The source is inactive, so this measures address-space cloning independently of process suspension and register capture. The median for a 4 MiB COW clone was **374,863 TSC ticks**, about **150 µs**. The eager copy took **16,968,462 ticks**, about **6.80 ms**. The separate rollback test exercises a hardware write fault and checks the free-frame count.
+Each sample starts with a new address space and private writable pages. Copy-on-write clones allocate page tables and retain data frames. Eager copies duplicate all the pages. The measured intervals exclude population and teardown. This test isolates page-table work on an inactive address space. The independent memory test forces a write fault and checks the free-frame count after rollback.
 
-[Raw memory samples](memory.csv) include all five trials per size. Their spread reflects scheduling and emulation noise.
+The **live checkpoint** starts inside a Ring 3 process with 4 MiB of private writable data in addition to its executable, stack and shared ring. Each trial touches every data page, times the checkpoint syscall with fenced TSC reads, modifies a data page and the stack, then checks both after rewind. The timing includes register capture, FPU state, copying the page tables and flushing writable translations. The reported median covers five trials.
 
-### Live process checkpoint
+## IPC
 
-The separate [checkpoint samples](checkpoint.csv) time the Ring 3 checkpoint syscall with a 4 MiB private working set **in addition to** the application ELF, stack and shared ring. Each iteration dirties every working-set page, brackets the syscall with fenced TSC reads, changes one page and the stack, then checks both after rewind. This includes register capture, FPU state, page-table duplication and reloading the active root. The timer excludes preparation and restore. The median was **189.25 µs** across five runs. The first trial took about 568 µs, so the 500 µs target held for the median and four of the five samples.
+![KVM IPC round trips](kvm/ipc.svg)
 
-## Interprocess communication
-
-![Round-trip measurements by transport and payload size](ipc.svg)
-
-| Payload | Completed round trips | Mean TSC ticks per round | Approximate guest time |
-| --- | ---: | ---: | ---: |
-| 64 bytes in registers | 1,000,000 | 58,442 | 23.43 µs |
-| 4 KiB through a shared ring | 1,024 | 84,114 | 33.72 µs |
-
-The [IPC sample](ipc.csv) includes both tasks, payload validation and scheduler overhead. The shared-ring measurement includes notification rendezvous and initial mapping. It uses a different payload and is not a direct speedup comparison. The 2.5 µs IPC target remains unverified on KVM.
+The register workload validates all eight payload words on each of 1,000,000 round trips. The shared-ring workload moves a 4 KiB block each way over 1,024 round trips and checks the first and last words. Its measurement includes initial mapping and synchronous notifications. The message sizes and validation work differ.
 
 ## Compositor
 
-The cursor moved one pixel per iteration over a cached desktop at steady state. The first pass recomposed and copied the entire surface. The second restored and presented just the old and new cursor regions. Both paths use the same cached wallpaper and panels. Each pass collected 120 samples. Timing includes rendering and framebuffer writes and excludes display synchronization.
-
-| Cursor workload | p50 | p95 | p99 |
+| Accelerator and workload | p50 | p95 | p99 |
 | --- | ---: | ---: | ---: |
-| Full redraw | 7.905 ms | 8.516 ms | 10.319 ms |
-| Dirty rectangles | 0.011 ms | 0.011 ms | 0.017 ms |
+| KVM full redraw | 953.536 µs | 1,020.749 µs | 1,253.390 µs |
+| KVM dirty regions | 0.978 µs | 1.568 µs | 1.936 µs |
+| TCG full redraw | 7,958.618 µs | 8,428.727 µs | 8,874.898 µs |
+| TCG dirty regions | 11.599 µs | 11.743 µs | 14.847 µs |
 
-[Frame samples](frames.csv) describe that workload only. The compositor requests ticks at 60 Hz. These render times alone do not establish sustained frame delivery under all workloads.
+The first pass moves the cursor one pixel per iteration and redraws the complete cached scene. The second restores and copies just the old and new cursor regions. Both passes include rendering and framebuffer writes, exclude display synchronization and use 120 samples each. The CSVs give nanoseconds. The paced pass separately includes a frame wait after each of 120 cursor updates. Other animations and device loads can produce different frame rates.
 
 ## Boot and recovery
 
-The [desktop run](desktop.csv) took **3.935 s** from host launch through firmware and the first completed desktop presentation. The 1.5 s boot target was missed in TCG. The guest measured **4.891 ms** between beginning the replacement of a faulted disk process and preparing its new register frame. Device negotiation and the first successful read occur later. The interactive integration test checks that the restarted driver can subsequently reload the module.
+The host starts its timer before launching the Python QEMU runner. Cold boot includes creating disposable state, firmware, Limine, kernel setup, service startup and the completed desktop transition. The first kernel and shell markers show how much time elapsed before each stage. The host polls serial output at 5 ms intervals. Each firmware figure is a single launch.
+
+The disk reload measurement starts during exception handling and ends when the new task context is ready. Device negotiation and the next read come later. The interactive test verifies the replacement driver can load the application.
+
+## Raw data
+
+| Mode | Memory | Process | Messages | Renderer | Firmware |
+| --- | --- | --- | --- | --- | --- |
+| KVM | [Clones](kvm/memory.csv) | [Checkpoints](kvm/checkpoint.csv) | [IPC](kvm/ipc.csv) | [Frames](kvm/frames.csv) | [UEFI and recovery](kvm/desktop.csv) · [BIOS](kvm/bios.csv) |
+| TCG | [Clones](tcg/memory.csv) | [Checkpoints](tcg/checkpoint.csv) | [IPC](tcg/ipc.csv) | [Frames](tcg/frames.csv) | [UEFI and recovery](tcg/desktop.csv) · [BIOS](tcg/bios.csv) |

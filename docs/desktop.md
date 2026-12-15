@@ -29,6 +29,8 @@ Four snapshots are retained. The timeline numbers them from oldest to newest. Cl
 
 Try `intent take a snapshot`. Inspect the preview and enter `yes` or `no`. Known phrases work offline. To interpret other phrases with an existing local Ollama installation, set `AETHER_MODEL` to an installed model name when launching QEMU. Only explicit intent text goes to the optional model on loopback. Conventional shell commands stay in the guest.
 
+To check an installed model through the complete guest path, run `AETHER_MODEL=llama3.1:latest make test-model` with the local Ollama server running. The test asks “how much RAM is available right now?” and checks the preview and confirmed output. This phrase has no offline mapping. A model can take up to 45 seconds to reply. The bridge requests a JSON string with an enumerated command name and independently checks the result. Unsupported responses are rejected. Use `no` to cancel a pending request.
+
 The host bridge accepts bounded, framed messages from the VirtIO console. Its output is restricted to individual allowlisted commands. The shell checks the matching request ID, rejects actions without authority, requires explicit confirmation within 30 seconds, and rechecks before dispatch. The bridge never executes host shell commands. The runtime and telemetry services enforce their own kernel capabilities. The desktop, input, bridge and shell services share a trusted session channel.
 
 ## Rendering

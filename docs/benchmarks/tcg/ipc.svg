@@ -5,9 +5,9 @@
 <text x="40" y="45" font-size="23" font-weight="600">Interprocess communication</text>
 <text x="40" y="75" font-size="15" fill="#a0afca">Mean round-trip time · includes rendezvous and validation · payloads differ</text>
 <text x="40" y="127" font-size="16">64 B registers</text>
-<rect x="210" y="104" width="375.2" height="32" fill="#00f0ff" rx="5"/>
-<text x="595.2" y="127" font-size="16">23.43 µs</text>
+<rect x="210" y="104" width="407.0" height="32" fill="#00f0ff" rx="5"/>
+<text x="627.0" y="127" font-size="16">18.26 µs</text>
 <text x="40" y="183" font-size="16">4 KiB shared ring</text>
 <rect x="210" y="160" width="540.0" height="32" fill="#a78bfa" rx="5"/>
-<text x="760.0" y="183" font-size="16">33.72 µs</text>
+<text x="760.0" y="183" font-size="16">24.22 µs</text>
 </g></svg>

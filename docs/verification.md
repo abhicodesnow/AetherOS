@@ -27,5 +27,5 @@ The recovery tests check a 100 ms upper bound for reloading each tested task and
 - The scheduler uses static task slots. The slab allocator is available to the kernel and exercised by its own stress test.
 - The desktop has two tiled workspaces and a movable telemetry panel. It samples kernel counters through the metrics syscall. Font coverage is rasterized at build time for the bundled fonts. The Julia set is rendered by the native runtime, using a counter stored in the interpreted module’s linear memory.
 - Shared session services trust each other. Checkpoint recovery covers private pages and registers. Opening a checkpoint does not reverse shared-memory effects, restore revoked permissions or roll back disk writes.
-- The optional local model receives explicit intent requests only. The reproducible tests use offline phrases and a simulated HTTP response. No model weights are included.
+- The optional local model receives explicit intent requests only. The default tests use offline phrases and a simulated HTTP response. The optional [live model test](../tests/model.py) also passed using local Llama 3.1. No model weights are included.
 - The [service profiles](services.md) describe the supported FAT32 layout and WASM instruction subset. Physical hardware, arbitrary WASI binaries and general-purpose disk volumes are outside the verified configuration.

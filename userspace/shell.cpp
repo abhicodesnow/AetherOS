@@ -193,7 +193,7 @@ void shell_server() {
                 question.id = ++sequence;
                 __builtin_memcpy(question.data, line + 7, length(line + 7));
                 waiting = io.queries.push(question);
-                deadline = sys::now() + 1200;
+                deadline = sys::now() + 5000;
                 emit(waiting ? "Checking request..." : "Intent queue full.", purple);
             } else execute_command(line);
         }

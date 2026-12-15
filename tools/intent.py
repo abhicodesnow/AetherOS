@@ -25,11 +25,17 @@ def translate(text, model=None):
         if normalized in (name, *examples):
             return name
     if model:
-        task = {"model": model, "stream": False, "options": {"temperature": 0},
-                "prompt": f"Choose exactly one command from {', '.join(ACTIONS)} or reject. "
-                          f"Return only its name. User request: {text}"}
+        task = {"model": model, "stream": False, "keep_alive": "2m",
+                "options": {"temperature": 0, "num_ctx": 1024, "num_predict": 12},
+                "format": {"type": "string", "enum": [*ACTIONS, "reject"]},
+                "system": "Classify an AetherOS request. Return one JSON string. "
+                          "ps lists tasks, memory shows RAM, run launches the demo, "
+                          "snapshot saves state, rewind restores it, increment adds one "
+                          "to the counter, status reports system health. "
+                          "Reject ambiguous, unsupported or compound actions.",
+                "prompt": text}
         # Connect directly to loopback. Ignore proxy settings and redirects.
-        connection = HTTPConnection("127.0.0.1", 11434, timeout=10)
+        connection = HTTPConnection("127.0.0.1", 11434, timeout=45)
         try:
             connection.request("POST", "/api/generate", json.dumps(task),
                                {"Content-Type": "application/json"})
@@ -39,6 +45,8 @@ def translate(text, model=None):
             body = result.read(65537)
             if len(body) <= 65536:
                 answer = json.loads(body).get("response")
+                if isinstance(answer, str) and answer.strip().startswith('"'):
+                    answer = json.loads(answer)
                 if isinstance(answer, str) and answer.strip() in ACTIONS:
                     return answer.strip()
         except (HTTPException, OSError, ValueError, AttributeError, RecursionError):

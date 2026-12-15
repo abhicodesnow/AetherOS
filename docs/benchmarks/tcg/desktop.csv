@@ -1,0 +1,2 @@
+kernel_entry_ms,shell_ms,cold_boot_ms,driver_restart_us,paced_frames,paced_us
+1804,2038,3672,3222,120,2007432
