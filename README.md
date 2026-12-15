@@ -32,7 +32,9 @@ The initial build fetches checksum-pinned Limine and stb_truetype sources. The d
 
 ## Explore the desktop
 
-Click a home screen icon or open **Applications** to see all twelve apps. The dock shows a dot under each open app. Click the active app to minimize it, or click **Desktop** to put all the windows away. **Super + Space** searches apps and shell commands.
+Click a home screen icon or open **Applications** to see all twelve apps. The dock shows a dot under each open app. Click the active app to minimize it, or click **Desktop** to put all the windows away. **Super + Space** searches apps and shell commands. **Super + Tab** shows previews of your open windows, including minimized apps.
+
+Click the clock, calendar strip or CPU and RAM meters on the right to open the related app. Use the sliders in the menu bar to change the wallpaper, enable dark mode or hide the widgets. Your choices are saved on the guest disk.
 
 | Everyday apps | System apps |
 | --- | --- |
@@ -41,7 +43,7 @@ Click a home screen icon or open **Applications** to see all twelve apps. The do
 | **Sketch** has a color palette, three brush sizes and undo | **Processes** filters live services by CPU |
 | **Clock** shows local time and a stopwatch | **IPC Flow** shows transfers between services |
 | **Calendar** browses months and highlights today | **Time Travel** restores WebAssembly checkpoints |
-| **Settings** changes wallpaper, accent color and shortcuts | **Drivers** tests service recovery with confirmation |
+| **Settings** controls themes, widgets, motion and shortcuts | **Drivers** tests service recovery with confirmation |
 
 ## Try a recovery
 

@@ -15,7 +15,7 @@ The reference guest uses q35, xAPIC, two x86-64 CPUs, 256 MiB RAM and the OVMF 4
 | FR-19 | WASM interpreter with one injected console import | [Host corpus](../tests/wasm.cpp) covers malformed and truncated modules. The guest checks denial before granting the import. |
 | FR-20 | Process record pipelines and confirmed intent plans | The desktop test exercises filtering, counting, keyboard entry, preview, cancellation, confirmation and rejection. [Bridge tests](../tests/intent_bridge.py) mock the Ollama endpoint and reject malformed or unlisted responses. |
 
-The [interactive suite](../tests/session.py) also drives the QEMU mouse and keyboard through the launcher, window dragging, maximize and restore, side snapping, arithmetic, painting, undo, wallpaper changes, stopwatch controls, calendar navigation, driver fault confirmation and IPC reload. It compares a rendered note across two boots with the same temporary disk, then edits the note to check that the text region actually changes.
+The [interactive suite](../tests/session.py) also drives the QEMU mouse and keyboard through the launcher, window dragging, maximize and restore, side snapping, arithmetic, painting, undo, wallpaper changes, stopwatch controls, calendar navigation, driver fault confirmation, IPC reload, widgets, the window overview and Alt+Tab. It checks the saved wallpaper and theme after restarting the guest. It compares a rendered note across two boots with the same temporary disk, then edits the note to check that the text region actually changes.
 
 ## How to interpret results
 
@@ -27,7 +27,7 @@ The recovery tests check a 100 ms upper bound for reloading each tested task and
 
 - Tasks are pinned. Synchronous endpoints pair tasks on one CPU. Shared memory carries frames between cores. Task slots and capability spaces are bounded.
 - The scheduler uses static task slots. The slab allocator is available to the kernel and exercised by its own stress test.
-- The twelve application interfaces share the compositor process. Only Notes persists its contents across boots with a writable disk. It samples kernel counters through the metrics syscall. Font coverage is rasterized at build time for the bundled fonts. The Julia set is rendered by the native runtime, using a counter stored in the interpreted module’s linear memory.
+- The twelve application interfaces share the compositor process. Notes and appearance preferences persist across boots with a writable disk. The compositor samples kernel counters through the metrics syscall. Font coverage is rasterized at build time for the bundled fonts. The Julia set is rendered by the native runtime, using a counter stored in the interpreted module’s linear memory.
 - Shared session services trust each other. Checkpoint recovery covers private pages and registers. Opening a checkpoint does not reverse shared-memory effects, restore revoked permissions or roll back disk writes.
 - The optional local model receives explicit intent requests only. The default tests use offline phrases and a simulated HTTP response. The optional [live model test](../tests/model.py) also passed using local Llama 3.1. No model weights are included.
 - The [service profiles](services.md) describe the supported FAT32 layout and WASM instruction subset. Physical hardware, arbitrary WASI binaries and general-purpose disk volumes are outside the verified configuration.

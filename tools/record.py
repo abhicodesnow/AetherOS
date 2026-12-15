@@ -16,12 +16,17 @@ OUTPUT = ROOT / "docs" / "media"
 def script():
     events = {}
 
+    def schedule(frame, kind, value):
+        if frame in events:
+            raise ValueError(f"Overlapping tour actions at frame {frame}")
+        events[frame] = kind, value
+
     def key(second, name):
-        events[round(second*FPS)] = ("hmp", "sendkey " + name + " 50")
+        schedule(round(second*FPS), "hmp", "sendkey " + name + " 50")
 
     def command(second, text):
         for i, c in enumerate(text + "\n"):
-            events[round(second*FPS)+i] = ("tty", c)
+            schedule(round(second*FPS)+i, "tty", c)
 
     x, y = 640, 684
 
@@ -31,11 +36,11 @@ def script():
         # Ease the guest pointer across the screen in PS/2-sized steps.
         for i in range(8):
             dx, dy = round((target_x-x)/(8-i)), round((target_y-y)/(8-i))
-            events[frame+i-8] = ("hmp", f"mouse_move {dx} {dy}")
+            schedule(frame+i-8, "hmp", f"mouse_move {dx} {dy}")
             x += dx
             y += dy
-        events[frame] = ("hmp", "mouse_button 1")
-        events[frame+2] = ("hmp", "mouse_button 0")
+        schedule(frame, "hmp", "mouse_button 1")
+        schedule(frame+2, "hmp", "mouse_button 0")
 
     click(4, 192, 16)
     click(7, 423, 280)
@@ -45,12 +50,16 @@ def script():
     click(16, 62, 205)
     for i, c in enumerate(["4", "2", "shift-8", "2", "ret"]):
         key(17+i*.38, c)
-    key(21, "esc")
+    key(20, "meta_l-tab")
+    key(21.5, "esc")
+    key(21.875, "esc")
     click(23, 166, 205)
     click(27, 167, 308)
     click(31, 302, 17)
     click(33, 167, 414)
-    key(36, "esc")
+    key(35, "meta_l-tab")
+    key(36.5, "esc")
+    key(36.875, "esc")
     click(38, 167, 621)
     key(41, "esc")
     command(42, "status")
@@ -74,9 +83,11 @@ def script():
     command(103, "intent show memory")
     command(108, "yes")
     click(111, 302, 17)
-    click(113, 62, 621)
-    click(115, 795, 300)
-    key(117, "esc")
+    click(113, 1061, 18)
+    click(114.5, 1137, 215)
+    click(116, 1180, 130)
+    click(117.5, 1100, 380)
+    key(119, "esc")
     return events
 
 
@@ -84,9 +95,9 @@ def record():
     if not shutil.which("ffmpeg"):
         raise SystemExit("FFmpeg is required for make demo")
     OUTPUT.mkdir(parents=True, exist_ok=True)
-    guest = Guest(log_name="recording")
-    frame = BUILD / "capture.ppm"
-    movie = BUILD / "aetheros.mp4"
+    guest = Guest(log_name="tour-guest")
+    frame = BUILD / "tour-frame.ppm"
+    movie = BUILD / "tour-output.mp4"
     try:
         guest.wait("[ready] bootstrap CPU", timeout=45)
         guest.monitor.connect(str(guest.socket))

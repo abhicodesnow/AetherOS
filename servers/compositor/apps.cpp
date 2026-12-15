@@ -56,9 +56,9 @@ void notes(Rect r,bool click) {
         note.save_at=now;
     }
     Rect sheet{r.x+18,r.y+64,r.w-36,r.h-106};
-    box(sheet,10,0xfffdf5,255,0xe5dfcb,255);
+    box(sheet,10,night?0x20293a:0xfffdf5,255,night?edge:0xe5dfcb,255);
     int columns=(sheet.w-40)/9, rows=(sheet.h-29)/24;
-    if (!note.size) label(sheet.x+22,sheet.y+32,"Start writing...",body,0x948e80);
+    if (!note.size) label(sheet.x+22,sheet.y+32,"Start writing...",body,night?dim:0x847e70);
     // Record line boundaries first so keyboard navigation can follow the caret.
     unsigned starts[2050]{}, total=1, current=0;
     for (unsigned i=0;i<note.size;++i) {
@@ -75,7 +75,7 @@ void notes(Rect r,bool click) {
         text::Buffer<180> row;
         for (auto i=s;i<end;++i) row.add(note.data[i]);
         label(x,y,row.data,mono,ink);
-        flat({x,y+7,sheet.w-40,1},0xece9df);
+        flat({x,y+7,sheet.w-40,1},night?edge:0xece9df);
         if (unsigned(idx)==current) flat({x+int(note.caret-s)*9,y-14,2,18},accent);
         if (click && Rect{x,y-17,sheet.w-40,24}.hit(mx,my)) note.caret=s+min(end-s,(mx-x+4)/9);
     }
@@ -155,7 +155,7 @@ void calculator(Rect r,bool click) {
         char k=keys[i];
         Rect b{x+i%4*(w/4),r.y+92+i/4*gap,w/4-5,gap-6};
         bool op=i%4==3;
-        box(b,12,op?accent:i<4?0xe3eafa:snow,255,edge,op?0:255);
+        box(b,12,op?accent:i<4?well:tile,255,edge,op?0:255);
         if (hovered(b)) box(b,12,ink,18);
         center(b.x+b.w/2,b.y+b.h/2+7,k=='~'?"+/-":k==8?"DEL":k=='*'?"x":
                String{}.add(k).data,k==8?small:header,op?snow:i==0?coral:ink);
@@ -232,7 +232,7 @@ void calendar(Rect r,bool click) {
         int day=first+i;
         int px=x+day%7*w+w/2,py=y+66+day/7*h+h/2;
         bool active=!delta_month && i+1==today.day;
-        if (active||chosen==i+1) dot(px,py,18,active?accent:0xd6e4fc);
+        if (active||chosen==i+1) dot(px,py,18,active?accent:well);
         center(px,py+6,String{}.num(i+1).data,body,active?snow:ink);
         if (click && Rect{px-18,py-18,36,36}.hit(mx,my)) chosen=i+1;
     }
@@ -265,35 +265,29 @@ void settings(Rect r,bool click) {
     for (int i=0;i<3;++i) {
         Rect b{x+i*step,y+19,step-10,min(123,(step-10)*5/8)};
         box({b.x-4,b.y-4,b.w+8,b.h+8},8,wallpaper==i?accent:edge);
-        if (i==1) {
-            flat(b,0x152347);
-            for (int d=1;d<=8;d++) line(b.x,b.y+b.h-10-d,b.right()-1,b.y+12-d,0x7d9efb,70);
-            dot(b.x+b.w/2,b.y+b.h/2,23,0x879cff);
-            dot(b.x+b.w/2,b.y+b.h/2+3,22,0x282e72);
-        } else {
-            preview(b);
-            if (i==2) flat(b,0x182756,144);
-        }
-        center(b.x+b.w/2,b.bottom()+26,titles[i],small,wallpaper==i?accent:dim);
+        wallpaper_preview(b,i);
+        center(b.x+b.w/2,b.bottom()+26,titles[i],small,wallpaper==i?highlight():dim);
         if (click && b.hit(mx,my)) { wallpaper=i; recache=true; }
     }
     y+=min(123,(step-10)*5/8)+92;
     label(x,y,"Accent color",body,ink);
-    constexpr Color choices[]={0x305fe1,0x8143ca,0xc43769,0xb94b12,0x007960,0x25334c};
     for (int i=0;i<6;++i) {
         int px=x+174+i*44;
         if (choices[i]==accent) dot(px,y-5,18,ink);
         dot(px,y-5,16,snow); dot(px,y-5,13,choices[i]);
         if (click && Rect{px-18,y-23,36,36}.hit(mx,my)) accent=choices[i];
     }
-    y+=61;
-    flat({x,y-35,r.w-48,1},edge);
+    y+=59;
+    flat({x,y-34,r.w-48,1},edge);
     label(x,y,"Desktop shortcuts",body,ink);
     if (button({r.right()-120,y-23,96,34},shortcuts?"Shown":"Hidden",click,shortcuts?accent:0)) {
         shortcuts=!shortcuts;
         recache=true;
     }
-    label(x,r.bottom()-22,"Super + Space   Search       F12   Kernel       Esc   Minimize",small,dim);
+    int bottom=r.bottom()-51;
+    if (button({x,bottom,136,30},night?"Dark mode":"Light mode",click,night?accent:0)) set_theme(!night);
+    if (button({x+148,bottom,145,30},widgets?"Widgets on":"Widgets off",click,widgets?accent:0)) widgets=!widgets;
+    if (button({x+305,bottom,145,30},effects?"Motion on":"Motion off",click,effects?accent:0)) effects=!effects;
 }
 }
 

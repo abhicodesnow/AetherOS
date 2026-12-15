@@ -183,16 +183,32 @@ def check_apps(disk):
             raise RuntimeError("Sketch undo failed")
         guest.keys("esc")
         guest.wait("[open] Settings", guest.click(62, 621))
-        light = region(guest.screen("summit"), 960, 302, 150, 130)
-        guest.click(795, 300)
-        if light == region(guest.screen("dusk"), 960, 302, 150, 130):
+        light = region(guest.screen("summit"), 945, 352, 145, 130)
+        guest.wait("[desktop] appearance saved", guest.click(795, 300))
+        dusk = region(guest.screen("dusk"), 945, 352, 145, 130)
+        if light == dusk:
             raise RuntimeError("Wallpaper selection failed")
+        guest.keys("esc")
+        guest.click(1061, 18)
+        guest.wait("[desktop] appearance saved", guest.click(1137, 215))
+        guest.screen("appearance")
+        guest.keys("esc")
+        night = region(guest.screen("night"), 25, 2, 115, 31)
     finally:
         guest.close()
 
     guest = Guest(disk=disk, log_name="persistence")
     try:
         guest.connect()
+        restored = guest.screen("personalized")
+        if dusk != region(restored, 945, 352, 145, 130) or night != region(restored, 25, 2, 115, 31):
+            raise RuntimeError("Wallpaper or dark mode did not survive a restart")
+        # Return to the original colors before comparing the saved text pixels.
+        guest.click(1061, 18)
+        guest.wait("[desktop] appearance saved", guest.click(1137, 215))
+        guest.keys("esc")
+        if region(guest.screen("day"), 25, 2, 115, 31) == night:
+            raise RuntimeError("Dark mode did not change the menu bar")
         guest.click(194, 16)
         guest.screen("launcher")
         guest.wait("[open] Notes", guest.click(422, 280))
@@ -210,7 +226,7 @@ def check_apps(disk):
 
 
 def check_controls(guest):
-    guest.wait("[open] Clock", guest.click(62, 413))
+    guest.wait("[open] Clock", guest.click(1080, 110))
     guest.click(695, 294)
     zero = region(guest.screen("stopwatch"), 488, 342, 310, 89)
     guest.click(585, 478)
@@ -222,7 +238,7 @@ def check_controls(guest):
         raise RuntimeError("Stopwatch did not reset")
 
     guest.keys("esc")
-    guest.wait("[open] Calendar", guest.click(62, 517))
+    guest.wait("[open] Calendar", guest.click(1120, 186))
     before = region(guest.screen("today"), 450, 210, 210, 60)
     guest.keys("right")
     if before == region(guest.screen("nextmonth"), 450, 210, 210, 60):
@@ -242,6 +258,24 @@ def check_controls(guest):
     guest.wait("[open] IPC Flow", guest.click(166, 413))
     guest.wait("Hello from WebAssembly", guest.click(466, 531))
     print("PASS stopwatch, calendar, driver fault confirmation and IPC reload")
+    guest.keys("esc")
+    guest.wait("[open] Kernel", guest.click(1090, 281))
+    guest.keys("meta_l-tab")
+    guest.screen("window-overview")
+    offset = guest.log.stat().st_size
+    guest.keys("right ret")
+    guest.wait("[open] IPC Flow", offset)
+    offset = guest.log.stat().st_size
+    guest.keys("alt-tab")
+    guest.wait("[open] Kernel", offset)
+    guest.click(301, 16)
+    with_widgets = region(guest.screen("with-widgets"), 1028, 72, 180, 122)
+    guest.click(1061, 18)
+    guest.wait("[desktop] appearance saved", guest.click(1137, 256))
+    guest.keys("esc")
+    if with_widgets == region(guest.screen("without-widgets"), 1028, 72, 180, 122):
+        raise RuntimeError("Widget toggle did not change the desktop")
+    print("PASS restored appearance, widget actions, overview and Alt+Tab")
 
 
 def check():

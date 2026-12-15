@@ -24,7 +24,7 @@ void setup() {
     if (send(0x64, 0xd4) && send(0x60, 0xf4)) response();
 }
 unsigned translate(unsigned raw) {
-    static bool extended, shift, super;
+    static bool extended, shift, super, alt, cycling;
     constexpr char plain[] = "\0\0331234567890-=\b\tqwertyuiop[]\n\0asdfghjkl;'\x60\0\\zxcvbnm,./\0*\0 ";
     constexpr char upper[] = "\0\033!@#$%^&*()_+\b\tQWERTYUIOP{}\n\0ASDFGHJKL:\"~\0|ZXCVBNM<>?\0*\0 ";
     if (raw == 0xe0) { extended = true; return 0; }
@@ -39,6 +39,13 @@ unsigned translate(unsigned raw) {
         if (down && key == 80) return down_key;
         return 0;
     }
+    if (key == 56) {
+        alt=down;
+        if (!down && cycling) { cycling=false; return cycle_end; }
+        return 0;
+    }
+    if (down && key == 15 && alt) { cycling=true; return cycle_key; }
+    if (down && key == 15 && super) return overview_key;
     if (key == 42 || key == 54) shift = down;
     if (!down) return 0;
     if (key == 88) return hud_key;

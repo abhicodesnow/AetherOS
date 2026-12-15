@@ -7,8 +7,21 @@ namespace desk {
 using namespace gfx;
 using namespace abi;
 using text::String;
-constexpr Color ink = 0x192640, dim = 0x596883, paper = 0xf6f8fc, snow = 0xffffff,
-                edge = 0xdce3ee, dark = 0x161c31, coral = 0xd84659, jade = 0x04796b;
+constexpr Color snow=0xffffff, dark=0x141b2d;
+inline bool night=false, widgets=true, effects=true;
+inline Color ink=0x192640, dim=0x596883, paper=0xf6f8fc, tile=snow,
+             edge=0xdce3ee, coral=0xd84659, jade=0x04796b, well=0xe8edf6;
+inline void set_theme(bool dark_mode) {
+    night=dark_mode;
+    ink=night?0xf1f5ff:0x192640;
+    dim=night?0xb3bfd8:0x596883;
+    paper=night?0x161e30:0xf6f8fc;
+    tile=night?0x212d43:snow;
+    edge=night?0x34435f:0xdce3ee;
+    well=night?0x30405c:0xe8edf6;
+    coral=night?0xff8296:0xd84659;
+    jade=night?0x6ae2bf:0x04796b;
+}
 
 enum App { Notes, Calculator, Sketch, Clock, Calendar, Settings,
            Terminal, Kernel, Processes, IPC, Travel, Drivers, Apps, Brand };
@@ -24,6 +37,8 @@ static_assert(sizeof(catalog)/sizeof(Entry) == Apps);
 extern int mx, my, wallpaper;
 extern bool shortcuts, dirty, recache;
 extern Color accent;
+constexpr Color choices[]={0x305fe1,0x8143ca,0xc43769,0xb94b12,0x007960,0x25334c};
+void sync_appearance();
 extern Metrics stats;
 extern Surface* canvas;
 extern Word now;
@@ -40,7 +55,7 @@ String time_string(Word seconds, bool show_seconds = true);
 inline void center(int x, int y, const char* s, Font f, Color c) {
     label(x-measure(s,f)/2,y,s,f,c);
 }
-inline void card(Rect r) { box(r,12,snow,255,edge,255); }
+inline void card(Rect r) { box(r,12,tile,255,edge,255); }
 // Register clickable controls only while painting the focused window.
 inline Rect controls[48];
 inline int control_count;
@@ -51,12 +66,26 @@ inline bool hovered(Rect r) {
 }
 inline bool button(Rect r, const char* name, bool click, Color fill=0, Color color=ink) {
     bool over = hovered(r);
-    box(r,9,fill ? fill : (over ? 0xdce5f6 : 0xe8edf6));
+    box(r,9,fill ? fill : well);
+    if (over && !fill) box(r,9,ink,20);
     if (over && fill) box(r,9,0,24);
     center(r.x+r.w/2,r.y+r.h/2+5,name,small,fill ? snow : color);
     return click && r.hit(mx,my);
 }
 
+inline Color highlight() {
+    if (!night) return accent;
+    // Bring the selected accent into the readable range on dark surfaces.
+    return ((accent>>1)&0x7f7f7f)+0x808080;
+}
+Rect widget_area();
+App widget_target();
+void paint_widgets(App over);
+void wallpaper_preview(Rect r,int style);
+Rect quick_area();
+int quick_target();
+void paint_quick(int over);
+void quick_action(int item);
 void submit(const char* command);
 void launch(App app);
 void notify(const char* title, const char* body, App app);

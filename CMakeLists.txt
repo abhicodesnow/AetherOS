@@ -70,6 +70,7 @@ add_executable(user.elf
     servers/vfs.cpp
     servers/compositor/fonts.asm
     servers/compositor/art.asm
+    servers/compositor/widgets.cpp
     servers/compositor/apps.cpp
     servers/compositor/system_apps.cpp
     servers/compositor/desktop.cpp

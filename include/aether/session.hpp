@@ -19,13 +19,32 @@ constexpr unsigned hud_key = 256, launcher_key = 257, up_key = 258, down_key = 2
 struct Text { char data[128]; uint32_t id; };
 struct Line { char data[88]; uint32_t color; };
 enum class Action : uint32_t { run, snapshot, rewind, crash, increment, first, second, third, fourth };
+constexpr unsigned overview_key = 264, cycle_key = 265, cycle_end = 266;
 constexpr unsigned left_key = 260, right_key = 261, snap_left = 262, snap_right = 263, serial_mask = 0x8000;
 enum NoteOp : uint32_t { idle, load_note, save_note, loaded, saved, temporary, failed };
 struct NoteMailbox {
     uint32_t op;
     char bytes[2048];
 };
+// Fixed-size disk record. A versioned signature protects unrelated files.
+struct Appearance {
+    uint32_t signature;
+    uint8_t wallpaper, accent, flags, reserved;
+    bool valid() const {
+        return signature==0x31495541 && wallpaper<3 && accent<6 && flags<16 && !reserved;
+    }
+};
+static_assert(sizeof(Appearance)==8);
+enum class ConfigState : uint32_t { startup, ready, pending, complete, unavailable, error };
 struct Session {
+    uint32_t config_state;
+    ConfigState read_config_state() const {
+        return ConfigState(__atomic_load_n(&config_state,__ATOMIC_ACQUIRE));
+    }
+    void publish_config(ConfigState state) {
+        __atomic_store_n(&config_state,uint32_t(state),__ATOMIC_RELEASE);
+    }
+    Appearance appearance;
     NoteMailbox note;
     Ring<Input, 128> events;
     Ring<Text, 4> queries;

@@ -4,15 +4,29 @@ Run `make desktop` to open the graphical console in QEMU with GTK. The guest req
 
 ![AetherOS home screen with twelve shortcuts and a centered dock](media/desktop.png)
 
+## Make the desktop yours
+
+Click the clock to open Clock, the week strip to open Calendar, or either meter to open Kernel. The CPU ring averages recent scheduler samples across cores. The RAM ring shows the proportion of physical frames in use.
+
+Click the sliders in the menu bar or right-click empty wallpaper for **Appearance**. Choose a background and toggle dark mode, widgets, shortcuts and motion independently. Open **Settings** for accent colors. On a writable guest disk, these choices are saved to `/disk/DESKTOP.CFG`. Booting the ISO alone keeps changes in memory.
+
+![Dark mode with the Appearance panel open](media/appearance.png)
+
 ## Open and arrange apps
 
 Single-click an icon to open its window. **Applications** and the multicolor grid on the dock show every app. Start typing in the launcher to narrow the results. Select with the arrow keys and Enter. An unmatched request opens a preview in Terminal through the intent bridge.
 
-Drag a title bar to move a window. Use the three buttons on its right to minimize, maximize or restore, and close. Drag to the top edge to maximize. At 1280 pixels wide or above, drag to either side to tile two windows. The active app is named on the menu bar. Click **Desktop** to minimize all windows. Click a dock icon to bring a window back. A dot marks each open app.
+Drag a title bar to move a window. Use the three buttons on its right to minimize, maximize or restore, and close. Drag to the top edge to maximize. At 1280 pixels wide or above, drag to either side to tile two windows. The active app is named on the menu bar. Click **Desktop** to minimize all windows. Click a dock icon to bring a window back. A dot marks each open app. Rest the pointer on a running app in the dock for a preview.
+
+Click the overlapping rectangles in the menu bar to see all open windows. The thumbnails show the last captured window contents, including minimized apps. Select one with the mouse or arrows and Enter. Escape returns to your previous window.
+
+![Open windows and their previews](media/overview.png)
 
 | Input | Effect |
 | --- | --- |
 | Super + Space | Open search. The menu bar magnifier works if the host intercepts this shortcut |
+| Alt + Tab | Cycle through recent apps. Release Alt to activate the selection |
+| Super + Tab | Open or dismiss the window overview |
 | Super + Left or Right | Snap the active window to that side. Repeat to restore |
 | Escape | Dismiss the launcher or minimize the active window |
 | F12 | Show or hide Kernel |
@@ -26,11 +40,11 @@ Drag a title bar to move a window. Use the three buttons on its right to minimiz
 - **Calculator** supports arithmetic, decimals, sign changes and percentages. Enter evaluates the expression. C clears the display.
 - **Sketch** offers nine colors including white for erasing. Click the brush size to cycle through Fine, Medium and Bold. Undo reverses the last stroke or Clear.
 - **Clock** uses the guest's local boot time and elapsed timer ticks. Its stopwatch continues while minimized. **Calendar** opens from the date in the menu bar. Use the arrows to browse months or click Today to return.
-- **Settings** offers Summit, Orbit and Dusk backgrounds, six accents and a switch for desktop shortcuts. Settings, drawings and window positions last for the session. Closing an app releases its window and leaves its in-memory contents available until reboot.
+- **Settings** offers Summit, Orbit and Dusk backgrounds, six accents and a switch for desktop shortcuts. Drawings and window positions last for the session. Closing an app releases its window and leaves its in-memory contents available until reboot.
 
 ## System apps
 
-![Terminal and Kernel tiled side by side after a disk driver restart](media/kernel.png)
+![Terminal and Kernel tiled side by side with a preview above the dock](media/kernel.png)
 
 Open **Kernel** for per-core load, physical memory, uptime and copy-on-write counts. When snapped or maximized at the default resolution, it also shows service, message and restart totals. Its buttons open **Processes** and **IPC Flow**. Click **All cores** to cycle through individual cores. In IPC Flow, **Reload demo** requests a fresh module read. **Drivers** lists service availability and requires a second click to run a controlled fault. A notification reports recovery time.
 

@@ -124,6 +124,18 @@ void preview(Rect r) {
             pixel(r.x+x,r.y+y,landscape(x*1280/r.w,y*800/r.h),255);
 }
 
+void capture(Rect r, Color* out, int w, int h) {
+    r=clip(r);
+    if (r.w<=0 || r.h<=0) return;
+    for (int y=0;y<h;y++) {
+        const auto* src=surface+(r.y+y*r.h/h)*width+r.x;
+        for (int x=0;x<w;x++) {
+            int a=x*r.w/w, b=min(a+1,r.w-1);
+            *out++=((src[a]&0xfefefe)>>1)+((src[b]&0xfefefe)>>1);
+        }
+    }
+}
+
 void bitmap(Rect dest, const uint32_t* data, int stride, int rows) {
     for (int y=0; y<dest.h; ++y) {
         const auto* row = data + (y * rows / dest.h) * stride;
@@ -296,21 +308,25 @@ void restore_panel(Rect area) {
 namespace {
 Rect mouse{-30,-30,17,23};
 }
-// Snapshot the old surface before changing scenes. The steady-state path
-// never copies this buffer or reads back uncached framebuffer memory.
-Rect transition_region;
-int slide;
-bool transitioning;
-void transition(Rect region, int direction) {
-    region = clip(region);
-    transition_region = region;
-    slide = direction;
-    transitioning = true;
-    for (int y = region.y; y < region.bottom(); ++y) {
-        int pos = y*width+region.x;
-        __builtin_memcpy(previous+pos,surface+pos,region.w*4);
+// Keep input live while compositing a short dissolve. Expand the affected
+// rectangle to a four-pixel boundary for the SSE2 blend, including at edges.
+Rect fade_area;
+abi::Word fade_start;
+void begin_fade(Rect area) {
+    auto r=clip(area);
+    if (r.w<=0 || r.h<=0) return;
+    int end=(r.right()+3)&~3;
+    r.x&=~3;
+    r.w=end-r.x;
+    fade_area=r;
+    fade_start=0;
+    for (int y=r.y;y<r.bottom();++y) {
+        int pos=y*width+r.x;
+        __builtin_memcpy(previous+pos,surface+pos,r.w*4);
     }
 }
+bool fading() { return fade_area.w!=0; }
+void cancel_fade() { fade_area={}; }
 
 static void fade(Color* dest, Color* before, Color* after, int n, int opacity) {
     auto lo = _mm_setzero_si128();
@@ -328,31 +344,22 @@ static void fade(Color* dest, Color* before, Color* after, int n, int opacity) {
 }
 
 static void animate(Color* vram) {
-    Rect r = transition_region;
-    // Positions sampled from a critically damped step. Use time rather than
-    // frame count to skip missed presents under software emulation.
-    constexpr int progression[] = {0,23,63,105,142,172,196,214,227,236,243,248,252,254,256};
-    auto start = sys::now();
-    for (unsigned step = 1; step < 14;) {
-        int a = progression[step];
-        int moved = r.w * a / 256;
-        for (int y = r.y; y < r.bottom(); ++y) {
-            auto* dest = vram + y*(screen.pitch/4) + r.x;
-            auto* old = previous + y*width + r.x;
-            auto* next = surface + y*width + r.x;
-            if (!slide) fade(dest,old,next,r.w,a);
-            else if (slide > 0) {
-                __builtin_memcpy(dest,old+moved,(r.w-moved)*4);
-                __builtin_memcpy(dest+r.w-moved,next,moved*4);
-            } else {
-                __builtin_memcpy(dest,next+r.w-moved,moved*4);
-                __builtin_memcpy(dest+moved,old,(r.w-moved)*4);
-            }
-        }
-        sys::call(abi::Call::wait_frame,abi::display);
-        step = max(step+1,1+(sys::now()-start)*3/5);
+    auto now=sys::now();
+    if (!fade_start) fade_start=now;
+    constexpr int opacity[]={44,83,117,147,172,193,211,226,238,246,252,255};
+    auto tick=now-fade_start;
+    Rect r=fade_area;
+    if (tick>=sizeof(opacity)/sizeof(*opacity)) {
+        // Restore the exact final pixels, even when no new event caused damage.
+        for (int y=r.y;y<r.bottom();++y)
+            __builtin_memcpy(vram+y*(screen.pitch/4)+r.x,surface+y*width+r.x,r.w*4);
+        cancel_fade();
+        return;
     }
-    transitioning = false;
+    for (int y=r.y;y<r.bottom();++y) {
+        int pos=y*width+r.x;
+        fade(vram+y*(screen.pitch/4)+r.x,previous+pos,surface+pos,r.w,opacity[tick]);
+    }
 }
 
 void cursor(int x, int y) {
@@ -376,7 +383,6 @@ void present() {
         for (int i = 0; i < 5; ++i) line(r.x+4+i,r.y+12,r.x+8+i,r.y+20,(i==0||i==4)?0xffffff:0x101629);
     }
     auto* vram = reinterpret_cast<Color*>(abi::display_va);
-    if (transitioning) animate(vram);
     for (unsigned i = 0; i < count; ++i) {
         auto r = regions[i];
         for (int y = r.y; y < r.bottom(); ++y) {
@@ -385,6 +391,7 @@ void present() {
             __builtin_memcpy(dest, source, r.w*4);
         }
     }
+    if (fading()) animate(vram);
     if (r.w > 0 && r.h > 0)
         for (int j = 0; j < r.h; ++j)
             __builtin_memcpy(surface+(j+r.y)*width+r.x,saved[j],r.w*4);

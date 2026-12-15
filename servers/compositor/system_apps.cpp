@@ -42,7 +42,7 @@ void monitor(Rect r,bool click) {
     for (unsigned i=0;i<stats.cores;++i) {
         int left=x+17+i/4*(w-30)/columns,end=left+(w-30)/columns-8;
         int base=y+42+step*(i%4+1)-2;
-        Color color=i%2?0x9a48c7:accent;
+        Color color=i%2?(night?0xcf9af7:0x9a48c7):highlight();
         label(left,base,String{}.add("C").num(i).data,mono_s,dim);
         right(end,base,String{}.num(loads[i][(samples+63)%64]).add('%').data,mono_s,color);
         int px=left+34,py=base;
@@ -62,7 +62,7 @@ void monitor(Rect r,bool click) {
         int col=i%32;
         int left=x+18+col*(w-34)/32;
         box({left,y+45+13*(i/32),x+18+(col+1)*(w-34)/32-left-3,10},2,
-            state&128?0x9458dc:state?accent:0xe6ecf6);
+            state&128?0x9458dc:state?accent:well);
     }
     dot(x+23,y+110,4,accent); label(x+33,y+115,"Occupied",small,dim);
     dot(x+128,y+110,4,0x9458dc); label(x+138,y+115,"Shared",small,dim);
@@ -76,7 +76,7 @@ void monitor(Rect r,bool click) {
             int left=x+i*step;
             card({left,y,step-10,92});
             label(left+18,y+29,metrics[i],small,dim);
-            label(left+18,y+68,String{}.num(counts[i]).data,large,i==1?accent:ink);
+            label(left+18,y+68,String{}.num(counts[i]).data,large,i==1?highlight():ink);
         }
     }
     int bottom=r.bottom()-42;
@@ -110,7 +110,7 @@ void processes(Rect r,bool click) {
 void ipc(Rect r,bool click) {
     int x=r.x+24,y=r.y+36,w=r.w-48;
     label(x,y,"Message traffic",header,ink);
-    right(x+w,y,String{}.num(stats.messages).add(" messages").data,body,accent);
+    right(x+w,y,String{}.num(stats.messages).add(" messages").data,body,highlight());
     card({x,y+23,w,143});
     int step=(w-136)/2;
     for (int j=0;j<2;++j) {
@@ -131,7 +131,7 @@ void ipc(Rect r,bool click) {
 void travel(Rect r,bool click) {
     int x=r.x+22,w=r.w-44,y=r.y+34;
     label(x,y,"Julia orbit",header,ink);
-    right(x+w,y,String{}.add("WASM counter   ").num(revision).data,body,accent);
+    right(x+w,y,String{}.add("WASM counter   ").num(revision).data,body,highlight());
     int h=min((r.h-203),w/2);
     box({x,y+16,w,h+10},12,0x080e20);
     image(*canvas,{r.x+r.w/2-h,y+21,2*h,h});

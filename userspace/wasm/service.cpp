@@ -81,6 +81,32 @@ static void service_note(NoteMailbox& mailbox) {
     __atomic_store_n(&mailbox.op, response, __ATOMIC_RELEASE);
 }
 
+// The same VFS owner serializes settings and notebook requests. Do not
+// overwrite a file from an unknown version or publish partial records.
+static void service_appearance(Session& bus) {
+    auto state=bus.read_config_state();
+    constexpr auto path="/disk/DESKTOP.CFG";
+    auto* bytes=reinterpret_cast<char*>(files_va);
+    if (state==ConfigState::startup) {
+        int n=vfs::request(path);
+        auto result=ConfigState::ready;
+        if (n<0) {
+            if (vfs::request("/disk/DEMO.WAS")<=0) result=ConfigState::unavailable;
+        } else {
+            Appearance record{};
+            if (n==sizeof(record)) __builtin_memcpy(&record,bytes,sizeof(record));
+            if (record.valid()) bus.appearance=record;
+            else result=ConfigState::unavailable;
+        }
+        bus.publish_config(result);
+    } else if (state==ConfigState::pending) {
+        auto record=bus.appearance;
+        __builtin_memcpy(bytes,&record,sizeof(record));
+        bool ok=record.valid() && vfs::request(path,true,sizeof(record))==sizeof(record);
+        bus.publish_config(ok?ConfigState::complete:ConfigState::error);
+    }
+}
+
 void runtime_server() {
     if (!sys::connect()) sys::exit();
     canvas = sys::map_surface(true);
@@ -92,9 +118,11 @@ void runtime_server() {
     }
     result("Hello from WebAssembly on AetherOS!", 0xb59aff);
     update();
+    service_appearance(bus);
     __atomic_store_n(&bus.running, 1, __ATOMIC_RELEASE);
     for (;;) {
         service_note(bus.note);
+        service_appearance(bus);
         Action action;
         if (!bus.actions.pop(action)) { sys::sleep(2); continue; }
         switch (action) {
