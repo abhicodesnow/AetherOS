@@ -66,8 +66,8 @@ def boot(mode, bios=False):
         valid &= output.count("[isolated] user exception=14") == 3
         valid &= f"workers={cpus - 1}" in output
     if mode == "storage":
-        restart = re.search(r"\[supervisor\] disk restarted ticks=(\d+)", output)
-        valid &= bool(restart and int(restart[1]) < 10)
+        restart = re.search(r"\[supervisor\] disk restarted us=(\d+)", output)
+        valid &= bool(restart and int(restart[1]) < 100000)
         for marker in ("[driver] injecting disk fault", "[driver] VirtIO block online",
                        "[vfs] mounted /disk FAT32 and /ram RamFS",
                        "[wasm] missing import capability denied",

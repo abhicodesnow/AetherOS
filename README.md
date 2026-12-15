@@ -85,7 +85,7 @@ Test images select a fault using the Limine command line. The normal ISO boots w
 - [Descriptor tables](kernel/arch/x86_64/interrupts.cpp) define kernel and user segments, a bootstrap TSS and the double-fault stack.
 - [Interrupt controllers](kernel/arch/x86_64/apic.cpp) validate ACPI tables, mask legacy interrupts and calibrate the local APIC timer against the PIT.
 
-The current target is QEMU q35 with two CPUs by default (set `AETHER_CPUS` to select 1–8), xAPIC and ACPI tables below 4 GiB. External I/O APIC lines stay masked until drivers can claim them. See [frame ownership and copy-on-write](docs/decisions/002-memory.md) for address-space and allocator invariants.
+The current target is QEMU q35 with two CPUs by default (set `AETHER_CPUS` to select 1–8), xAPIC and ACPI tables below 4 GiB. The input service owns the PS/2 lines and acknowledges delivery through a capability. VirtIO queues use polling. See [frame ownership and copy-on-write](docs/decisions/002-memory.md) for address-space and allocator invariants.
 
 ## License
 

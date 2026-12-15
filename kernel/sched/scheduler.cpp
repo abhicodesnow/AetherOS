@@ -28,6 +28,7 @@ cap::Object block_io{Type::device, Word(&block), 0};
 mm::Phys bus_frames[shared_pages];
 cap::Object bus{Type::frame, Word(bus_frames), 0};
 cap::Object monitor{Type::telemetry, 0, 0};
+cap::Object recovery{Type::supervisor, 0, 0};
 cap::Object keyboard{Type::input, 0, 0};
 cap::Object video{Type::display, 0, 0};
 Screen screen;
@@ -36,6 +37,9 @@ cap::Object bridge_io{Type::device, Word(&bridge), 0};
 uint64_t busy[cpu::max_cores];
 bool service_mode;
 unsigned restarts;
+uint64_t last_restart_us;
+uint64_t last_attempt;
+unsigned consecutive;
 Task tasks[24];
 cap::Object controls[24];
 unsigned used;
@@ -50,7 +54,7 @@ struct RunQueue {
     Task* sleeping = nullptr;
 
     void wake() {
-        auto time = cpu::ticks();
+        auto time = cpu::local_ticks(cpu::index());
         auto** link = &sleeping;
         while (*link) {
             auto* task = *link;
@@ -94,6 +98,7 @@ void spawn(Role role, unsigned core, Word argument) {
     if (!load_program(task.memory, task.registers)) panic("user ELF load failed");
     task.role = role;
     task.core = core;
+    task.priority = (role == Role::input || role == Role::disk) ? 0 : 1;
     task.registers.rdi = Word(role);
     task.registers.rsi = argument;
     controls[id] = {Type::process, Word(&task), 0};
@@ -116,7 +121,13 @@ void spawn(Role role, unsigned core, Word argument) {
     if (role == Role::wasm && test_mode) task.caps.seed(test, harness, write);
     if (service_mode && !test_mode && role >= Role::wasm)
         task.caps.seed(session, bus, read | write);
-    if (role == Role::input) task.caps.seed(input, keyboard, read | write);
+    if (role == Role::input) {
+        task.caps.seed(input, keyboard, read | write);
+        asm volatile("cli" : : : "memory");
+        cpu::enable_input();
+        asm volatile("sti" : : : "memory");
+    }
+    if (role == Role::shell) task.caps.seed(supervisor, recovery, write);
     if (role == Role::serial) task.caps.seed(device, bridge_io, read | write);
     if (role == Role::desktop) task.caps.seed(display, video, write);
     if (role == Role::desktop || role == Role::shell)
@@ -202,7 +213,7 @@ void syscall(RunQueue& q, Task& t) {
     f.rax = denied;
     switch (op) {
         case Call::sleep:
-            t.deadline = cpu::ticks() + (f.rsi > 6000 ? 6000 : f.rsi);
+            t.deadline = cpu::local_ticks(t.core) + 3*(f.rsi > 6000 ? 6000 : f.rsi);
             t.state = State::sleeping;
             t.next = q.sleeping;
             q.sleeping = &t;
@@ -213,13 +224,15 @@ void syscall(RunQueue& q, Task& t) {
             auto frames = mm::stats();
             Metrics m{};
             m.uptime = cpu::ticks();
+            m.tsc_per_ms = cpu::cycles_per_ms();
+            m.restart_us = __atomic_load_n(&last_restart_us, __ATOMIC_RELAXED);
             m.total = frames.total;
             m.free = frames.free;
             m.shared = frames.shared;
             m.faults = mm::cow_faults();
             m.messages = __atomic_load_n(&endpoint.delivered, __ATOMIC_RELAXED) +
                          __atomic_load_n(&filesystem.delivered, __ATOMIC_RELAXED);
-            m.restarts = __atomic_load_n(&restarts, __ATOMIC_RELAXED);
+            m.restarts = __atomic_load_n(&restarts, __ATOMIC_ACQUIRE);
             m.cores = cpu::count();
             m.tasks = used;
             for (unsigned i = 0; i < m.cores; ++i) {
@@ -240,6 +253,28 @@ void syscall(RunQueue& q, Task& t) {
             auto size = Word(screen.pitch) * screen.height;
             for (Word offset = 0; offset < size; offset += mm::page)
                 if (!t.memory.map_device(display_va + offset, video.value + offset)) return;
+            f.rax = 0;
+            return;
+        }
+        case Call::irq_ack:
+            if (t.caps.require(handle, Type::input, write)) f.rax = cpu::acknowledge_input();
+            return;
+        case Call::wait_frame:
+            if (!t.caps.require(handle, Type::display, write)) return;
+            t.deadline = (cpu::local_ticks(t.core) / 5 + 1) * 5;
+            t.state = State::sleeping;
+            t.next = q.sleeping;
+            q.sleeping = &t;
+            f.rax = 0;
+            return;
+        case Call::driver_fault: {
+            if (!t.caps.require(handle, Type::supervisor, write)) return;
+            auto* disk = endpoint.receivers.head;
+            if (!disk || disk->role != Role::disk) { f.rax = invalid; return; }
+            endpoint.receivers.pop();
+            disk->registers.rax = 0;
+            disk->registers.rdx = 2;
+            q.enqueue(*disk);
             f.rax = 0;
             return;
         }
@@ -378,20 +413,25 @@ void interrupt(InterruptFrame& frame, uint64_t address) {
             frame = t.registers;
             return;
         }
-        if (t.role == Role::disk && restarts < 3) {
-            auto start = cpu::ticks();
+        if (t.role == Role::disk && cpu::ticks() - last_attempt > 100) consecutive = 0;
+        if (t.role == Role::disk && consecutive < 3) {
+            ++consecutive;
+            last_attempt = cpu::ticks();
+            auto start = cpu::cycles();
             terminate(t);
-            __atomic_add_fetch(&restarts, 1, __ATOMIC_RELAXED);
             if (!load_program(t.memory, t.registers)) panic("driver restart failed");
             t.registers.rdi = Word(t.role);
-            t.registers.rsi = restarts;
+            t.registers.rsi = 1;
             t.state = State::running;
             t.memory.activate();
             t.fpu = {};
             t.fpu.restore();
             frame = t.registers;
-            serial::write("[supervisor] disk restarted ticks=");
-            serial::decimal(cpu::ticks() - start);
+            auto us = (cpu::cycles()-start)*1000/cpu::cycles_per_ms();
+            __atomic_store_n(&last_restart_us, us, __ATOMIC_RELAXED);
+            __atomic_add_fetch(&restarts, 1, __ATOMIC_RELEASE);
+            serial::write("[supervisor] disk restarted us=");
+            serial::decimal(us);
             serial::write("\n");
             return;
         }

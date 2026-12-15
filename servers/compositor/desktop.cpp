@@ -14,6 +14,10 @@ Text command{}, history{};
 bool show_hud = true, palette, blink, full = true, changed;
 bool moved, redraw_hud, redraw_time, redraw_clock, cursor_blink;
 int selected;
+Word banner_until;
+int banner_offset;
+float banner_position = -90.f, banner_speed;
+unsigned flow_frames;
 constexpr const char* commands[] = {"status","ps","memory","run","snapshot","increment","rewind","help"};
 bool match(const char* pattern, const char* name) {
     while (*name && *pattern) if (*name++ == *pattern) ++pattern;
@@ -198,12 +202,15 @@ void draw_hud() {
     flat({x,y-28,w,1},white,31);
     label(x,y,"IPC flow",body,white);
     right(end,y,String{}.num(stats.messages).add(" msgs").data,mono_s,muted);
-    int base = y+min(52,delta-86);
+    int base = y+min(52,delta-63);
     int span = (w-50)/2;
     flat({x+25,base,w-50,1},violet,114);
-    if (stats.messages != last_message) {
-        dot(x+25+span/2,base,3,cyan);
-        dot(x+25+3*span/2,base,3,violet);
+    if (flow_frames) {
+        int offset = span * (30 - int(flow_frames)) / 30;
+        dot(x+25+offset,base,6,cyan,40);
+        dot(x+25+offset,base,3,cyan);
+        dot(x+25+span+offset,base,6,violet,40);
+        dot(x+25+span+offset,base,3,violet);
     }
     constexpr const char* names[] = {"WASM","VFS","Disk"};
     for (int i = 0; i < 3; ++i) {
@@ -236,7 +243,16 @@ void draw_palette() {
     label(x+24,y+285,"Up / Down to choose     Enter to run     Esc to dismiss",small,muted);
 }
 
-void draw() {
+void notification() {
+    int x = width/2 - 195;
+    int y = banner_offset;
+    box({x,y,390,56},13,0x241626,253,red,174);
+    dot(x+21,y+26,5,red);
+    label(x+38,y+22,"Disk driver recovered",body,white);
+    label(x+38,y+42,String{}.add("Page fault at 0x0   /   restart ")
+          .num(stats.restart_us).add(" us").data,mono_s,muted);
+}
+void draw(bool repaint = false) {
     if (full) {
         restore({0,0,width,height});
         panel(terminal,true);
@@ -244,13 +260,14 @@ void draw() {
         if (show_hud) panel(hud,false);
         cache_panels();
     }
-    if (full || palette) {
+    if (full || palette || repaint) {
         if (!full) restore_panel({0,0,width,height});
         chrome();
         draw_terminal();
         draw_timeline();
         draw_hud();
         if (palette) draw_palette();
+        if (banner_offset > -56) notification();
         damage({0,0,width,height});
     } else {
         if (changed) {
@@ -283,6 +300,11 @@ void draw() {
             restore(clock);
             right(width-terminal.x,43,time_string(stats.uptime).data,mono,white);
             damage(clock);
+            Rect banner{width/2-196,0,392,96};
+            restore(banner);
+            flat({banner.x,69,banner.w,1},white,40);
+            if (banner_offset > -56) notification();
+            damage(banner);
         }
     }
     if (moved) cursor(mouse_x, mouse_y);
@@ -363,11 +385,47 @@ void refresh() {
     redraw_clock = next.uptime/100 != stats.uptime/100;
     redraw_hud = true;
     auto previous = revision, depth = snapshot, restores = rewinds;
+    if (next.restarts != stats.restarts && next.restarts) banner_until = sys::now()+300;
+    if (next.messages != last_message && last_message) flow_frames = 30;
     stats = next;
     revision = __atomic_load_n(&sys::bus().revision, __ATOMIC_ACQUIRE);
     snapshot = clamp(__atomic_load_n(&sys::bus().checkpoint_id, __ATOMIC_ACQUIRE), 0, 4);
     rewinds = __atomic_load_n(&sys::bus().rewinds, __ATOMIC_ACQUIRE);
     redraw_time |= previous != revision || depth != snapshot || restores != rewinds;
+}
+}
+
+namespace {
+Word clock_cycles() {
+    uint32_t a, b;
+    asm volatile("lfence; rdtsc; lfence" : "=a"(a), "=d"(b) : : "memory");
+    return (Word(b)<<32) | a;
+}
+void profile_frames() {
+    // Compare the same moving-cursor workload with and without damage tracking.
+    for (int pass = 0; pass < 2; ++pass) {
+        Word timings[120];
+        for (int i = 0; i < 120; ++i) {
+            auto start = clock_cycles();
+            cursor(width/2 + i, height-46);
+            if (pass == 0) draw(true);
+            present();
+            Word elapsed = (clock_cycles() - start) * 1000 / stats.tsc_per_ms;
+            int j = i;
+            while (j && timings[j-1] > elapsed) {
+                timings[j] = timings[j-1];
+                --j;
+            }
+            timings[j] = elapsed;
+        }
+        String report;
+        report.add("[frames] mode=").add(pass ? "dirty" : "full")
+              .add(" p50_us=").num(timings[59]).add(" p95_us=").num(timings[113])
+              .add(" p99_us=").num(timings[118]).add('\n');
+        sys::print(report.data);
+    }
+    cursor(mouse_x,mouse_y);
+    full = true;
 }
 }
 
@@ -395,12 +453,28 @@ void desktop_server() {
             changed = true;
         }
         auto now = sys::now();
+        if (__atomic_exchange_n(&sys::bus().benchmark, 0, __ATOMIC_ACQ_REL)) profile_frames();
+        float target = now < banner_until ? 28.f : -90.f;
+        if (target != banner_position) {
+            // Exact critical-damping update at the 60 Hz presentation cadence.
+            float distance = banner_position-target;
+            float impulse = banner_speed + 18.f*distance;
+            banner_position = target + (distance + impulse/60.f)*0.74081822f;
+            banner_speed = (banner_speed - 18.f*impulse/60.f)*0.74081822f;
+            if (__builtin_fabsf(banner_position-target) < .1f) {
+                banner_speed = 0;
+                banner_position = target;
+            }
+            banner_offset = int(banner_position);
+            redraw_clock = true;
+        }
+        if (flow_frames) { --flow_frames; redraw_hud = true; }
         if (blink != bool((now/50)%2)) { blink = !blink; cursor_blink = true; }
-        if (full || changed || moved || cursor_blink || now-last >= 25) {
+        if (full || changed || moved || cursor_blink || redraw_hud || redraw_clock || now-last >= 25) {
             if (now-last >= 25) { refresh(); last = now; }
             draw();
             present();
         }
-        sys::sleep();
+        sys::call(Call::wait_frame,display);
     }
 }

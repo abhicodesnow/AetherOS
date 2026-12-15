@@ -66,7 +66,7 @@ bool pipeline(char* tail, Metrics& metrics) {
                 rows[j] = id;
             }
         } else if (equal(filter, "count") && !*tail) {
-            emit(String{}.num(count).add(" processes").data, cyan);
+            emit(String{}.num(count).add(count == 1 ? " process" : " processes").data, cyan);
             return true;
         } else return false;
     }
@@ -102,6 +102,15 @@ bool authorized(const char* name) {
 void execute_command(char* line) {
     auto* name = stage(line);
     if (!equal(name, "ps") && *line) return emit("Only ps emits process records.", red);
+    if (equal(name, "bench frames")) {
+        __atomic_store_n(&sys::bus().benchmark, 1, __ATOMIC_RELEASE);
+        return emit("Measuring 120 frames in each mode...", muted);
+    }
+    if (equal(name, "fault disk")) {
+        if (sys::call(Call::driver_fault, supervisor))
+            return emit("Disk service busy. Try again when idle.", red);
+        return emit("Disk fault requested. Supervisor standing by.", red);
+    }
     if (equal(name, "help")) {
         emit("ps | where cpu=0 | sort pid    memory    status", cyan);
         emit("run   snapshot   increment   rewind   crash");

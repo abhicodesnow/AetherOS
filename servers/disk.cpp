@@ -53,6 +53,10 @@ void disk_server(abi::Word attempt) {
     for (;;) {
         Message m{};
         if (sys::exchange(Call::receive, channel, m)) sys::exit();
+        if (m.data[0] == 2) {
+            sys::print("[driver] disk fault requested\n");
+            asm volatile("mov (%%rax), %%rdx" : : "a"(0) : "rdx", "memory");
+        }
         bool ok = m.data[0] <= 1 && transfer(m.data[1], m.data[0]);
         m.data[0] = ok ? 0 : 1;
         if (sys::exchange(Call::send, channel, m)) sys::exit();

@@ -5,6 +5,7 @@ namespace {
 using Byte = const uint8_t;
 volatile uint32_t* lapic;
 uint32_t timer_period;
+uint64_t frequency;
 
 template<typename T>
 T read(Byte* address) {
@@ -65,9 +66,27 @@ volatile uint32_t* mmio(uint64_t address, uint64_t hhdm) {
     return reinterpret_cast<volatile uint32_t*>(hhdm + address);
 }
 
-void mask_ioapic(volatile uint32_t* io) {
+struct Controller {
+    volatile uint32_t* io;
+    uint32_t base;
+    unsigned last;
+};
+Controller controllers[8];
+struct Route {
+    uint32_t gsi;
+    uint32_t flags;
+    volatile uint32_t* io;
+    uint32_t reg;
+    uint32_t value;
+};
+Route inputs[2] = {{1, 0, nullptr, 0, 0}, {12, 0, nullptr, 0, 0}};
+unsigned pending;
+
+void mask_ioapic(volatile uint32_t* io, uint32_t base, unsigned index) {
     io[0] = 1; // IOAPICVER through indirect register window
     unsigned last = (io[4] >> 16) & 0xff;
+    if (index >= 8) panic("too many I/O APICs");
+    controllers[index] = {io, base, last};
     if (last > 119) panic("invalid I/O APIC version");
     for (unsigned i = 0; i <= last; ++i) {
         io[0] = 0x10 + 2 * i;
@@ -92,8 +111,17 @@ uint64_t configure_madt(Byte* table, uint64_t hhdm) {
             panic("invalid MADT entry");
         if (entry[0] == 1) {
             if (entry[1] < 12) panic("truncated I/O APIC entry");
-            mask_ioapic(mmio(read<uint32_t>(entry + 4), hhdm));
+            mask_ioapic(mmio(read<uint32_t>(entry + 4), hhdm), read<uint32_t>(entry+8), controllers);
             ++controllers;
+        } else if (entry[0] == 2) {
+            if (entry[1] < 10) panic("truncated MADT IRQ override");
+            if (entry[2] == 0 && (entry[3] == 1 || entry[3] == 12)) {
+                auto& route = inputs[entry[3] == 12];
+                route.gsi = read<uint32_t>(entry+4);
+                unsigned flags = read<uint16_t>(entry+8);
+                if ((flags & 3) == 3) route.flags |= 1u << 13;
+                if ((flags & 12) == 12) route.flags |= 1u << 15;
+            }
         } else if (entry[0] == 5) {
             if (entry[1] < 12) panic("truncated LAPIC override");
             local = read<uint64_t>(entry + 4);
@@ -122,9 +150,11 @@ uint32_t calibrate() {
     cpu::out8(0x42, count & 0xff);
     cpu::out8(0x42, count >> 8);
     lapic[initial] = 0xffffffff;
+    uint64_t start = cpu::cycles();
     cpu::out8(0x61, (original & ~2) | 1);
     for (unsigned i = 0; i < 10000000; ++i) {
         if (cpu::in8(0x61) & 0x20) {
+            frequency = (cpu::cycles()-start) / 10;
             const auto elapsed = 0xffffffff - lapic[current];
             cpu::out8(0x61, original);
             if (!elapsed || elapsed == 0xffffffff) panic("invalid timer sample");
@@ -146,9 +176,15 @@ void cpu::start_timer(uint64_t rsdp, uint64_t hhdm) {
     lapic[0x80 / 4] = 0;
     lapic[timer_lvt] = (1 << 16) | timer_vector;
     lapic[0x3e0 / 4] = 3; // divide by 16
-    timer_period = calibrate();
+    timer_period = calibrate() / 3; // 300 Hz, five interrupts per 60 Hz frame
+    if (!frequency) panic("invalid TSC calibration");
+    serial::write("[timer] tsc_per_ms=");
+    serial::decimal(frequency);
+    serial::write("\n");
     start_local_timer();
 }
+
+uint64_t cpu::cycles_per_ms() { return frequency; }
 
 uint32_t cpu::apic_id() { return lapic ? lapic[0x20 / 4] >> 24 : 0; }
 
@@ -166,5 +202,48 @@ void cpu::timer_interrupt() {
 }
 
 uint64_t cpu::ticks() {
-    return local_ticks(0);
+    return local_ticks(0) / 3;
+}
+
+// The input service and its interrupt lines are pinned to the bootstrap CPU.
+// Access to the indirect I/O APIC window is serialized there with IF clear.
+void cpu::enable_input() {
+    for (unsigned i = 0; i < 2; ++i) {
+        auto& r = inputs[i];
+        for (auto& c : controllers) {
+            if (!c.io || r.gsi < c.base || r.gsi - c.base > c.last) continue;
+            r.io = c.io;
+            r.reg = 0x10 + 2 * (r.gsi - c.base);
+            r.value = r.flags | (input_vector + i);
+            r.io[0] = r.reg + 1;
+            r.io[4] = apic_id() << 24;
+            r.io[0] = r.reg;
+            r.io[4] = r.value;
+            break;
+        }
+    }
+}
+
+bool cpu::input_interrupt(uint64_t vector) {
+    if (vector < input_vector || vector > input_vector + 1) return false;
+    unsigned i = vector - input_vector;
+    auto& r = inputs[i];
+    if (!r.io) return false;
+    r.io[0] = r.reg;
+    r.io[4] = r.value | (1u << 16);
+    pending |= 1u << i;
+    lapic[0xb0 / 4] = 0;
+    return true;
+}
+
+unsigned cpu::acknowledge_input() {
+    unsigned mask = pending;
+    pending = 0;
+    for (unsigned i = 0; i < 2; ++i) {
+        if (!(mask & (1u << i))) continue;
+        auto& r = inputs[i];
+        r.io[0] = r.reg;
+        r.io[4] = r.value;
+    }
+    return mask;
 }

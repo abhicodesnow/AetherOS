@@ -19,6 +19,8 @@ debug: all
 	python3 tools/qemu.py --debug
 
 test: all
+	clang++ -std=c++20 -Wall -Wextra -Werror -Ikernel -Iinclude tests/core.cpp -o build/core-test
+	build/core-test
 	clang++ -std=c++20 -Wall -Wextra -Werror -Iuserspace tests/wasm.cpp userspace/wasm/interpreter.cpp -o build/wasm-test
 	build/wasm-test
 	python3 tests/boot.py

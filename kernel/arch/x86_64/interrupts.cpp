@@ -96,7 +96,7 @@ void cpu::inject_double_fault() {
 }
 
 extern "C" void handle_interrupt(InterruptFrame* f) {
-    if (f->vector == cpu::spurious_vector) return;
+    if (f->vector == cpu::spurious_vector || cpu::input_interrupt(f->vector)) return;
     if (f->vector == cpu::timer_vector) {
         cpu::timer_interrupt();
         if (f->cs & 3) sched::interrupt(*f, 0);

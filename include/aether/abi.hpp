@@ -9,7 +9,7 @@ enum Rights : uint32_t {
 };
 enum class Call : Word {
     yield, send, receive, drop, revoke, map, checkpoint, rewind,
-    print, ticks, finish, exit, port_in, port_out, dma, sleep, metrics, screen, input, ps2, history
+    print, ticks, finish, exit, port_in, port_out, dma, sleep, metrics, screen, input, ps2, history, irq_ack, driver_fault, wait_frame
 };
 enum class Role : Word { client, server, worker, isolation, nx, readonly, disk, vfs, wasm, serial, input, shell, desktop };
 enum Error : int64_t { denied = -1, invalid = -2, exhausted = -3, disconnected = -4 };

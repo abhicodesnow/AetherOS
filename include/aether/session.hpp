@@ -3,11 +3,12 @@
 #include "ring.hpp"
 
 namespace abi {
-constexpr Handle session = 9, display = 10, telemetry = 11, input = 12;
+constexpr Handle session = 9, display = 10, telemetry = 11, input = 12, supervisor = 13;
 constexpr Word display_va = 0x40000000, session_va = 0x13000000;
 struct Screen { uint32_t width, height, pitch; };
 struct Metrics {
     Word uptime, total, free, shared, faults, messages, restarts;
+    Word tsc_per_ms, restart_us;
     Word ticks[8], busy[8];
     unsigned cores, tasks;
     struct Process { uint32_t role, state, core; } process[24];
@@ -28,6 +29,7 @@ struct Session {
     Ring<Line, 8> results;
     uint32_t revision, checkpoint_id, rewinds, running;
     uint64_t snapshot_time[4];
+    uint32_t benchmark;
 };
 static_assert(sizeof(Session) <= shared_pages * 4096);
 }

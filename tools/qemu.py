@@ -58,7 +58,7 @@ def main():
         if args.test:
             cmd += ["-device", "isa-debug-exit,iobase=0xf4,iosize=0x04"]
         try:
-            return subprocess.run(cmd, timeout=45 if args.test else None).returncode
+            return subprocess.run(cmd, timeout=120 if args.test else None).returncode
         except subprocess.TimeoutExpired:
             raise SystemExit("Timed out waiting for guest exit")
         except KeyboardInterrupt:

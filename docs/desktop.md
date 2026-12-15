@@ -15,6 +15,8 @@ Run `make desktop` to open the graphical console in QEMU with GTK. The guest req
 | `increment` | Change the counter in the runtime process |
 | `rewind` or `rewind 1` | Restore the newest or the first retained checkpoint |
 | `crash` | Trigger an invalid instruction in the runtime and recover from a saved checkpoint |
+| `fault disk` | Request a controlled driver fault while the queue is idle. Run `run` afterward to verify a fresh read |
+| `bench frames` | Record full redraw and dirty-rectangle timings to the serial log |
 | `clear`, `help` | Clear the terminal or display commands |
 
 Four snapshots are retained. The timeline numbers them from oldest to newest. Click a checkpoint to rewind. Restoring a checkpoint consumes that checkpoint and discards newer history. The console and shared session state stay live.

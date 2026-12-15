@@ -19,7 +19,7 @@ void setup() {
     for (unsigned i = 0; i < 32 && (read_port(0x64) & 1); ++i) read_port(0x60);
     if (!send(0x64, 0xa8) || !send(0x64, 0x20)) return;
     int cfg = response();
-    if (cfg < 0 || !send(0x64, 0x60) || !send(0x60, (cfg & ~0x33) | 0x40)) return;
+    if (cfg < 0 || !send(0x64, 0x60) || !send(0x60, (cfg & ~0x33) | 0x43)) return;
     if (send(0x60, 0xf4)) response();
     if (send(0x64, 0xd4) && send(0x60, 0xf4)) response();
 }
@@ -72,6 +72,12 @@ void input_server() {
             auto key = sys::call(Call::input, input);
             if (key < 0) break;
             sys::bus().events.push({0, 0, uint16_t(key == '\r' ? '\n' : key), 0});
+        }
+        auto irq = sys::call(Call::irq_ack, input);
+        static bool reported;
+        if (irq > 0 && !reported) {
+            sys::print("[input] PS/2 IRQ acknowledged\n");
+            reported = true;
         }
         sys::sleep();
     }

@@ -9,7 +9,7 @@ Use SYSCALL with the operation in RAX, handle in RDI, then RSI, RDX, R10 and R8.
 | Operation | Required authority | Arguments and result |
 | --- | --- | --- |
 | yield | own thread | Requeue at the tail of the priority FIFO |
-| ticks | own thread | BSP timer ticks |
+| ticks | own thread | BSP time in 10 ms units |
 | print | console WRITE | RSI points to at most 256 bytes, RDX gives the length |
 | map | frame READ and requested rights | RSI page address, RDX READ or WRITE, R10 frame index |
 | send | endpoint WRITE | Block until a receiver takes the message |
@@ -17,7 +17,17 @@ Use SYSCALL with the operation in RAX, handle in RDI, then RSI, RDX, R10 and R8.
 | drop | live handle | Invalidate the local slot |
 | revoke | REVOKE | Advance object epoch and retain the revoking slot |
 | checkpoint | own process WRITE | Save registers and private memory, return 0 |
-| rewind | own process WRITE | Consume saved state, returning 1 at the original checkpoint |
+| rewind | own process WRITE | RSI selects a checkpoint from 1 through 4, or 0 for newest. Consume that state and return 1 at its checkpoint |
+| history | own process WRITE | Number of retained checkpoints |
+| sleep | own thread | RSI gives the sleep interval in 10 ms units |
+| wait_frame | display WRITE | Park until the next 60 Hz frame boundary |
+| screen | display WRITE | Return display geometry through RSI and map the linear framebuffer |
+| metrics | telemetry READ | Copy a bounded snapshot of kernel counters to RSI |
+| input, ps2 | input READ or READ and WRITE | Receive serial input or access controller ports |
+| irq_ack | input WRITE | Reenable pending PS/2 lines after draining the controller |
+| port_in, port_out | device READ or WRITE | Access a bounded offset and width inside the assigned I/O BAR |
+| dma | device WRITE | Map a 64 KiB shared DMA region and return its physical address |
+| driver_fault | supervisor WRITE | Request a controlled fault from an idle disk service |
 | exit | own thread | Release address space and stop |
 | finish | test harness WRITE | Only issued to the integration test processes |
 

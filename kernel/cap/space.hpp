@@ -2,7 +2,7 @@
 #include <aether/abi.hpp>
 
 namespace cap {
-enum class Type { endpoint, frame, console, process, test, device, display, telemetry, input };
+enum class Type { endpoint, frame, console, process, test, device, display, telemetry, input, supervisor };
 struct Object {
     Type type;
     uint64_t value;

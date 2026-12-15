@@ -4,6 +4,11 @@ import re
 from statistics import median
 
 from boot import BUILD, boot
+from session import Guest
+
+
+def frequency(log):
+    return int(re.search(r"tsc_per_ms=(\d+)", log)[1])
 
 
 def memory():
@@ -13,8 +18,8 @@ def memory():
         r"\[bench\] mib=(\d+) cow_cycles=(\d+) full_cycles=(\d+)", log)]
     with (BUILD / "memory.csv").open("w", newline="") as output:
         writer = csv.writer(output)
-        writer.writerow(["MiB", "cow_cycles", "full_cycles"])
-        writer.writerows(samples)
+        writer.writerow(["MiB", "cow_cycles", "full_cycles", "tsc_per_ms"])
+        writer.writerows([*sample, frequency(log)] for sample in samples)
     print("MiB   COW median cycles   Full copy median cycles")
     for size in (1, 4, 8, 32):
         rows = [row for row in samples if row[0] == size]
@@ -28,13 +33,42 @@ def ipc():
     log = (BUILD / "UEFI64-ping.log").read_text()
     with (BUILD / "ipc.csv").open("w", newline="") as output:
         writer = csv.writer(output)
-        writer.writerow(["bytes", "rounds", "cycles", "cycles_per_round"])
+        writer.writerow(["bytes", "rounds", "cycles", "cycles_per_round", "tsc_per_ms"])
         for row in re.findall(r"\[ipc\] bytes=(\d+) rounds=(\d+) cycles=(\d+)", log):
             size, rounds, cycles = map(int, row)
-            writer.writerow([size, rounds, cycles, cycles / rounds])
+            writer.writerow([size, rounds, cycles, cycles / rounds, frequency(log)])
             print(f"{size} B, {rounds:,} rounds, {cycles / rounds:,.1f} guest cycles/round")
+
+
+def desktop():
+    guest = Guest()
+    try:
+        elapsed = guest.connect()
+        guest.serial("fault disk", "[supervisor] disk restarted us=")
+        guest.wait("[driver] disk fault requested")
+        guest.proc.stdin.write(b"bench frames\n")
+        guest.proc.stdin.flush()
+        guest.wait("[frames] mode=dirty", timeout=120)
+        log = guest.log.read_text()
+        restart = int(re.search(r"disk restarted us=(\d+)", log)[1])
+        with (BUILD / "desktop.csv").open("w", newline="") as output:
+            writer = csv.writer(output)
+            writer.writerow(["cold_boot_ms", "driver_restart_us"])
+            writer.writerow([round(elapsed * 1000), restart])
+        with (BUILD / "frames.csv").open("w", newline="") as output:
+            writer = csv.writer(output)
+            writer.writerow(["mode", "p50_us", "p95_us", "p99_us"])
+            rows = re.findall(r"\[frames\] mode=(\w+) p50_us=(\d+) p95_us=(\d+) p99_us=(\d+)", log)
+            if len(rows) != 2:
+                raise RuntimeError("Missing frame samples")
+            for row in rows:
+                writer.writerow(row)
+                print(f"{row[0]} cursor update p50/p95/p99 (us): {', '.join(row[1:])}")
+    finally:
+        guest.close()
 
 
 if __name__ == "__main__":
     memory()
     ipc()
+    desktop()
