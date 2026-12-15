@@ -61,3 +61,19 @@ target_link_options(user.elf PRIVATE -T ${user_script} -z max-page-size=4096 --f
 set_property(SOURCE kernel/sched/image.asm PROPERTY OBJECT_DEPENDS ${CMAKE_CURRENT_BINARY_DIR}/user.elf)
 target_sources(kernel.elf PRIVATE kernel/sched/image.asm kernel/sched/elf.cpp kernel/sched/scheduler.cpp)
 target_include_directories(kernel.elf PRIVATE include)
+
+find_program(WASM_LD wasm-ld REQUIRED)
+add_custom_command(OUTPUT demo.wasm
+    COMMAND ${CMAKE_CXX_COMPILER} -x c -std=c11 --target=wasm32-unknown-unknown
+        -Oz -ffreestanding -Wall -Wextra -Werror -c
+        ${CMAKE_CURRENT_SOURCE_DIR}/userspace/apps/hello.c -o hello.o
+    COMMAND ${WASM_LD} --no-entry --export=run --strip-all --initial-memory=131072
+        hello.o -o demo.wasm
+    DEPENDS userspace/apps/hello.c VERBATIM)
+add_custom_command(OUTPUT seed.img
+    COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tools/disk.py seed.img demo.wasm
+    DEPENDS tools/disk.py demo.wasm VERBATIM)
+add_custom_target(disk ALL DEPENDS seed.img)
+target_sources(kernel.elf PRIVATE kernel/arch/x86_64/pci.cpp)
+target_sources(user.elf PRIVATE servers/disk.cpp servers/vfs.cpp)
+target_sources(user.elf PRIVATE userspace/wasm/interpreter.cpp userspace/wasm/host.cpp)

@@ -97,7 +97,8 @@ extern "C" [[noreturn]] void kernel_main() {
         }
         if (equal(cmdline, "test=ipc") || equal(cmdline, "test=ping"))
             sched::start(true, equal(cmdline, "test=ping"));
+        if (equal(cmdline, "test=storage")) sched::services(true);
         inject_fault(cmdline);
     }
-    for (;;) asm volatile("hlt");
+    sched::services(false);
 }

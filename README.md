@@ -2,7 +2,7 @@
 
 AetherOS is an experimental x86-64 operating system written in freestanding C++20 and NASM. The long-term goal is a capability-based microkernel with isolated drivers, copy-on-write process snapshots and a WebAssembly userspace.
 
-**Phase 3 · Microkernel core** — The kernel boots through Limine and supports preemptible Ring 3 tasks, capabilities, IPC and copy-on-write snapshots. Run `make test` to launch the userspace validation guests. All output goes to the serial console. The shell and graphical desktop are future milestones.
+**Phase 4 · Storage and WASM** — A Ring 3 VirtIO driver and filesystem service load a compiled WebAssembly application from a FAT32 image. All output goes to the serial console. The shell and graphical desktop are future milestones.
 
 ## Run in QEMU
 
@@ -23,6 +23,10 @@ AetherOS | x86_64
 [smp] CPUs online=2
 [timer] LAPIC ticks=3
 [ready] bootstrap CPU online
+[driver] VirtIO block online
+[vfs] mounted /disk FAT32 and /ram RamFS
+[wasm] missing import capability denied
+Hello from WebAssembly on AetherOS!
 ```
 
 The kernel continues taking timer interrupts after the last line. Press **Ctrl+C** to stop QEMU.
@@ -38,7 +42,7 @@ make run
 | --- | --- |
 | `make` | Build `build/kernel.elf` with debug symbols and the hybrid `build/aether.iso` |
 | `make run` | Start QEMU with OVMF and serial output in the terminal |
-| `make test` | Boot eight guests, check diagnostics and symbolize fault traces |
+| `make test` | Boot nine guests, check diagnostics and symbolize fault traces |
 | `make bench` | Measure snapshots and IPC, saving `build/memory.csv` and `build/ipc.csv` |
 | `make debug` | Pause QEMU at reset with GDB listening on 127.0.0.1 port 1234 |
 | `make clean` | Remove build outputs and the downloaded Limine source |
@@ -58,6 +62,7 @@ Run `make test` locally or `docker run --rm --network none aetheros make test` a
 | Guest | What the test checks |
 | --- | --- |
 | UEFI and BIOS | Firmware type, higher-half direct map, descriptor tables, ACPI discovery and at least three timer interrupts |
+| Storage | Restart a faulted disk driver, check FAT32 and RamFS, then execute the compiled WASM demo |
 | Userspace | SMP, preemption, capabilities, shared memory, IPC, rollback, NX and read-only code |
 | Memory | Slab stress, COW write fault, snapshot rollback and frame accounting |
 | Divide error | Executing integer division by zero enters vector 0 |
@@ -71,6 +76,7 @@ Test images select a fault using the Limine command line. The normal ISO boots w
 
 [Why Limine and a higher-half kernel?](docs/decisions/001-boot.md)
 
+- [Storage and runtime services](docs/services.md) describe the persistent disk, filesystem and WASM profile.
 - [System calls](docs/syscalls.md) define the userspace ABI and [capability model](docs/decisions/003-capabilities.md).
 - [Boot entry](kernel/arch/x86_64/entry.asm) establishes the bootstrap stack and provides 256 interrupt stubs.
 - [Kernel initialization](kernel/main.cpp) checks Limine responses and reports usable memory.

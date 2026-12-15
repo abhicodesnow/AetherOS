@@ -120,3 +120,33 @@ uint32_t references(Phys frame) {
     return checked(frame);
 }
 }
+
+namespace mm {
+// Legacy VirtIO split queues require a physically contiguous DMA range.
+// Scan free words only at device discovery, outside the single-page fast path.
+Phys dma_block(unsigned pages) {
+    if (!pages || pages > 32) return 0;
+    const uint64_t mask = (1ull << pages) - 1;
+    sync::Guard guard(lock);
+    auto* link = &head;
+    while (*link != end) {
+        const auto word = *link;
+        auto& group = groups[word];
+        if (word < (1ull << 32) / (64 * page)) {
+            for (unsigned offset = 0; offset + pages <= 64; ++offset) {
+                const auto bits = mask << offset;
+                if ((group.available & bits) != bits) continue;
+                group.available &= ~bits;
+                if (!group.available) *link = group.next;
+                for (unsigned i = 0; i < pages; ++i) group.refs[offset + i] = 1;
+                counts.free -= pages;
+                auto start = (uint64_t(word) * 64 + offset) * page;
+                __builtin_memset(direct(start), 0, pages * page);
+                return start;
+            }
+        }
+        link = &group.next;
+    }
+    return 0;
+}
+}

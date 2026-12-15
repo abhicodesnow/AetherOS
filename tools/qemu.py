@@ -24,6 +24,15 @@ def main():
                "-smp", os.getenv("AETHER_CPUS", "2"),
                "-boot", "d", "-cdrom", str(args.image), "-no-reboot",
                "-display", "none", "-serial", "stdio", "-monitor", "none"]
+        if not args.test or "storage" in args.image.name:
+            disk = ROOT / "state" / "aether.img"
+            if args.test:
+                disk = Path(temp) / "test.img"
+            disk.parent.mkdir(exist_ok=True)
+            if not disk.exists():
+                shutil.copyfile(BUILD / "seed.img", disk)
+            cmd += ["-drive", f"if=none,id=storage,format=raw,file={disk}",
+                    "-device", "virtio-blk-pci,drive=storage,disable-modern=on"]
         if not args.bios:
             firmware = Path(os.getenv("OVMF_DIR", "/usr/share/OVMF"))
             code = firmware / "OVMF_CODE_4M.fd"

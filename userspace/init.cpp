@@ -1,3 +1,7 @@
+bool run_demo();
+#include <aether/vfs.hpp>
+void vfs_server();
+void disk_server(unsigned long);
 #include "system.hpp"
 #include <aether/ring.hpp>
 
@@ -100,6 +104,31 @@ void server(Word rounds) {
 }
 
 extern "C" void user_main(abi::Role role, abi::Word rounds) {
+    if (role == abi::Role::disk) disk_server(rounds);
+    if (role == abi::Role::vfs) vfs_server();
+    if (role == abi::Role::wasm) {
+        check(vfs::map_buffer());
+        if (!rounds) {
+            check(run_demo());
+            sys::exit();
+        }
+        auto* data = reinterpret_cast<unsigned char*>(files_va);
+        for (unsigned i = 0; i < 1100; ++i) data[i] = i;
+        check(vfs::request("/disk/CHECK.BIN", true, 1100) == 1100);
+        check(vfs::request("/ram/CHECK.BIN", true, 1100) == 1100);
+        __builtin_memset(data, 0, 1100);
+        check(vfs::request("/ram/CHECK.BIN") == 1100);
+        for (unsigned i = 0; i < 1100; ++i) check(data[i] == (i & 255));
+        __builtin_memset(data, 0, 1100);
+        check(vfs::request("/disk/CHECK.BIN") == 1100);
+        for (unsigned i = 0; i < 1100; ++i) check(data[i] == (i & 255));
+        check(vfs::request("/disk/../demo.was") < 0);
+        check(vfs::request("/disk/DEMO.WAS", true, 1) < 0);
+        check(vfs::request("/disk/CHECK.BIN", true, 33) == 33);
+        check(vfs::request("/disk/CHECK.BIN") == 33);
+        check(run_demo());
+        call(Call::finish, test, 0);
+    }
     if (role == abi::Role::client) client(rounds);
     if (role == abi::Role::server) server(rounds);
     if (role == abi::Role::isolation) {

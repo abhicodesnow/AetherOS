@@ -9,15 +9,18 @@ enum Rights : uint32_t {
 };
 enum class Call : Word {
     yield, send, receive, drop, revoke, map, checkpoint, rewind,
-    print, ticks, finish, exit
+    print, ticks, finish, exit, port_in, port_out, dma
 };
-enum class Role : Word { client, server, worker, isolation, nx, readonly, watcher };
+enum class Role : Word { client, server, worker, isolation, nx, readonly, disk, vfs, wasm, serial, watcher };
 enum Error : int64_t { denied = -1, invalid = -2, exhausted = -3, disconnected = -4 };
 struct Message {
     Word data[8];
     Word transfer; // outgoing handle | rights << 32, incoming handle or zero
 };
 constexpr Handle console = 1, channel = 2, memory = 3, checkpoint = 4, test = 5;
+constexpr Handle files = 6, device = 7, file_memory = 8;
+constexpr Word dma_va = 0x11000000;
+constexpr Word files_va = 0x12000000;
 constexpr Word shared_va = 0x10000000;
 constexpr Word shared_pages = 3;
 constexpr Word restored = 1;

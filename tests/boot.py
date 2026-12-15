@@ -65,6 +65,14 @@ def boot(mode, bios=False):
         valid &= "[user] IPC grant, attenuation, revocation and shared ring ok" in output
         valid &= output.count("[isolated] user exception=14") == 3
         valid &= f"workers={cpus - 1}" in output
+    if mode == "storage":
+        restart = re.search(r"\[supervisor\] disk restarted ticks=(\d+)", output)
+        valid &= bool(restart and int(restart[1]) < 10)
+        for marker in ("[driver] injecting disk fault", "[driver] VirtIO block online",
+                       "[vfs] mounted /disk FAT32 and /ram RamFS",
+                       "[wasm] missing import capability denied",
+                       "Hello from WebAssembly on AetherOS!", "[services] disk, VFS, WASM passed"):
+            valid &= marker in output
     if mode in ("memory", "bench"):
         valid &= "[mm] slab objects=100000 leaked_frames=0" in output
         valid &= "[mm] COW fault=1 rollback=ok leaked_frames=0" in output
@@ -93,6 +101,7 @@ if __name__ == "__main__":
     boot("boot")
     boot("memory")
     boot("ipc")
+    boot("storage")
     for test in FAULTS:
         boot(test)
     boot("boot", bios=True)

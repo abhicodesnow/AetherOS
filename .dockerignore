@@ -6,5 +6,6 @@
 !kernel/
 !include/
 !userspace/
+!servers/
 !tests/
 !tools/

@@ -18,6 +18,7 @@ struct FrameStats {
 void init_frames(const limine_memmap_response& map, uint64_t offset);
 FrameStats stats();
 Phys allocate(bool clear = true);
+Phys dma_block(unsigned pages);
 void retain(Phys frame);
 void release(Phys frame);
 uint32_t references(Phys frame);

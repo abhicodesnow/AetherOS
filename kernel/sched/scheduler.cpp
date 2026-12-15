@@ -1,3 +1,4 @@
+#include "arch/x86_64/pci.hpp"
 #include "scheduler.hpp"
 #include "elf.hpp"
 #include "ipc/endpoint.hpp"
@@ -16,6 +17,14 @@ mm::Phys bulk[shared_pages];
 cap::Object shared_page{Type::frame, Word(bulk), 0};
 ipc::Endpoint endpoint;
 cap::Object port{Type::endpoint, uint64_t(&endpoint), 0};
+ipc::Endpoint filesystem;
+cap::Object file_port{Type::endpoint, Word(&filesystem), 0};
+mm::Phys file_pages[shared_pages];
+cap::Object file_region{Type::frame, Word(file_pages), 0};
+pci::Device block;
+cap::Object block_io{Type::device, Word(&block), 0};
+bool service_mode;
+unsigned restarts;
 Task tasks[24];
 cap::Object controls[24];
 unsigned used;
@@ -66,6 +75,16 @@ void spawn(Role role, unsigned core, Word argument) {
         if (test_mode) task.caps.seed(test, harness, write);
     }
     if (role == Role::client) task.caps.seed(memory, shared_page, read | write | grant | revoke);
+    if (role == Role::disk || role == Role::vfs) {
+        task.caps.seed(channel, port, read | write);
+        task.caps.seed(memory, shared_page, read | write);
+    }
+    if (role == Role::disk) task.caps.seed(device, block_io, read | write);
+    if (role == Role::vfs || role == Role::wasm) {
+        task.caps.seed(files, file_port, read | write);
+        task.caps.seed(file_memory, file_region, read | write);
+    }
+    if (role == Role::wasm && test_mode) task.caps.seed(test, harness, write);
     queues[core].enqueue(task);
 }
 
@@ -104,6 +123,11 @@ bool rewind_task(Task& task) {
 }
 
 void report(const InterruptFrame& r) {
+    if (service_mode) {
+        if (r.rsi || restarts != 1) panic("service validation failed");
+        serial::write("[services] disk, VFS, WASM passed\n");
+        cpu::test_exit(0x10);
+    }
     if (r.rsi || isolated != 7 || !preemptions || endpoint.delivered != 2 * (r.r10 + 1024))
         panic("Ring 3 validation failed");
     auto start = cpu::ticks();
@@ -148,6 +172,28 @@ void syscall(RunQueue& q, Task& t) {
             sync::Guard guard(serial_lock);
             serial::write(buffer);
             f.rax = f.rdx;
+            return;
+        }
+        case Call::port_in:
+        case Call::port_out:
+        case Call::dma: {
+            auto* io = t.caps.require(handle, Type::device, op == Call::port_in ? read : write);
+            if (!io) return;
+            auto& dev = *reinterpret_cast<pci::Device*>(io->value);
+            if (op != Call::dma) {
+                f.rax = pci::access(dev, op == Call::port_out, f.rsi, f.rdx, f.r10);
+                return;
+            }
+            for (unsigned i = 0; i < 16; ++i) {
+                auto pa = dev.dma + i * mm::page;
+                mm::retain(pa);
+                if (!t.memory.map(dma_va + i * mm::page, pa, mm::Access::write, true)) {
+                    mm::release(pa);
+                    f.rax = invalid;
+                    return;
+                }
+            }
+            f.rax = dev.dma;
             return;
         }
         case Call::map: {
@@ -222,6 +268,21 @@ void interrupt(InterruptFrame& frame, uint64_t address) {
             serial::hex(address);
             serial::write("\n");
         }
+        if (t.role == Role::disk && restarts < 3) {
+            auto start = cpu::ticks();
+            terminate(t);
+            ++restarts;
+            if (!load_program(t.memory, t.registers)) panic("driver restart failed");
+            t.registers.rdi = Word(t.role);
+            t.registers.rsi = restarts;
+            t.state = State::running;
+            t.memory.activate();
+            frame = t.registers;
+            serial::write("[supervisor] disk restarted ticks=");
+            serial::decimal(cpu::ticks() - start);
+            serial::write("\n");
+            return;
+        }
         if (test_mode) {
             if (frame.vector != 14) panic("unexpected user exception");
             if (t.role == Role::isolation && !address && frame.error == 4) isolated |= 1;
@@ -233,6 +294,22 @@ void interrupt(InterruptFrame& frame, uint64_t address) {
     }
     if (t.state != State::running) q.select();
     frame = q.current->registers;
+}
+
+[[noreturn]] void services(bool testing) {
+    service_mode = true;
+    test_mode = testing;
+    block = pci::discover(0x1001);
+    if (!block.base) panic("VirtIO block PCI function missing");
+    for (unsigned i = 0; i < shared_pages; ++i) {
+        bulk[i] = mm::allocate();
+        file_pages[i] = mm::allocate();
+        if (!bulk[i] || !file_pages[i]) panic("no service shared frames");
+    }
+    spawn(Role::disk, 0, testing ? 0 : 1);
+    spawn(Role::vfs, 0, 0);
+    spawn(Role::wasm, 0, testing);
+    dispatch();
 }
 
 [[noreturn]] void start(bool testing, bool benchmark) {
