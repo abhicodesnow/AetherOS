@@ -47,3 +47,6 @@ jobs:
         with:
           name: kvm-benchmarks
           path: results/
+      - name: Exercise interactive services under KVM
+        if: hashFiles('results/*.csv') != ''
+        run: docker run --rm --network none --device=/dev/kvm -e AETHER_ACCEL=kvm aetheros python3 tests/session.py

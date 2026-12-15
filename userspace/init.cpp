@@ -39,6 +39,9 @@ void client(Word rounds) {
     for (Word i = 0; i < shared_pages; ++i)
         check(call(Call::map, memory, shared_va + 4096*i, write, i) == 0);
     check(call(Call::map, memory, shared_va + 4096, execute) == denied);
+    uint16_t ss;
+    asm volatile("mov %%ss, %0" : "=r"(ss));
+    check(ss == 0x1b);
     Word epoch = call(Call::ticks);
     while (Word(call(Call::ticks)) == epoch) asm volatile("pause");
     Message m{};

@@ -9,10 +9,11 @@ struct alignas(64) Local {
     uint64_t kernel_stack;
     uint64_t user_stack;
     uint64_t interrupts;
+    unsigned logical_id;
     bool online;
 };
 Local cores[max_cores];
-uint8_t by_apic_id[256];
+static_assert(__builtin_offsetof(Local, logical_id) == 24);
 unsigned total = 1;
 using Entry = void (*)();
 Entry work;
@@ -46,8 +47,11 @@ void install_syscalls(unsigned id, uint64_t stack) {
     // Userspace targets SSE2. Keep AVX disabled until XSAVE is supported.
     asm volatile("mov %0, %%cr4" : : "r"((cr4 | 0x600) & ~(1ull << 18)) : "memory");
     cores[id].kernel_stack = stack;
+    cores[id].logical_id = id;
     wrmsr(0xc0000102, uint64_t(&cores[id])); // IA32_KERNEL_GS_BASE
-    wrmsr(0xc0000081, (0x10ull << 48) | (0x08ull << 32)); // STAR
+    // Preserve RPL 3 even on CPUs that derive SYSRET's SS directly from STAR.
+    // The resulting SS=0x1b and CS=0x23 must survive a later IRQ and IRETQ.
+    wrmsr(0xc0000081, (0x13ull << 48) | (0x08ull << 32));
     wrmsr(0xc0000082, uint64_t(syscall_gate));
     wrmsr(0xc0000084, 0x47700); // mask AC, NT, TF, IF and DF
     uint32_t lo, hi;
@@ -56,7 +60,13 @@ void install_syscalls(unsigned id, uint64_t stack) {
 }
 
 unsigned count() { return total; }
-unsigned index() { return by_apic_id[apic_id()]; }
+unsigned index() {
+    // Interrupt gates and scheduler entry mask IRQs. Read our per-CPU slot
+    // without an emulated APIC MMIO operation on every system call.
+    unsigned id;
+    asm volatile("swapgs; movl %%gs:24, %0; swapgs" : "=r"(id) : : "memory");
+    return id;
+}
 void local_tick() { __atomic_fetch_add(&cores[index()].interrupts, 1, __ATOMIC_RELAXED); }
 uint64_t local_ticks(unsigned id) {
     return __atomic_load_n(&cores[id].interrupts, __ATOMIC_RELAXED);
@@ -69,7 +79,6 @@ void start_cores(limine_mp_response* topology) {
             auto* ap = topology->cpus[i];
             if (ap->lapic_id == topology->bsp_lapic_id || ap->lapic_id >= 256) continue;
             unsigned id = total++;
-            by_apic_id[ap->lapic_id] = id;
             ap->extra_argument = id;
             __atomic_store_n(&ap->goto_address, secondary, __ATOMIC_RELEASE);
         }
