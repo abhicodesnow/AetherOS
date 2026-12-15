@@ -1,0 +1,82 @@
+"""Check both QEMU's exit port and kernel output for every guest."""
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+BUILD = ROOT / "build"
+FAULTS = {
+    "divide": "vector=0 #DE Divide error error=0x0000000000000000",
+    "page": "vector=14 #PF Page fault error=0x0000000000000000 cr2=0x0000000000000000",
+    "protection": "vector=13 #GP General protection error=0x000000000000fffc",
+    "double": "vector=8 #DF Double fault error=0x0000000000000000",
+}
+
+
+def check_elf():
+    """Check the linker contract independently of the firmware and bootloader."""
+    elf = BUILD / "kernel.elf"
+    headers = subprocess.check_output(["readelf", "-lW", elf], text=True)
+    segments = [line.split() for line in headers.splitlines() if line.strip().startswith("LOAD ")]
+    flags = ["".join(segment[6:-1]) for segment in segments]
+    if flags != ["RW", "RE", "R", "RW"]:
+        raise SystemExit(f"Unexpected ELF load permissions: {flags}")
+    for segment in segments:
+        address = int(segment[2], 16)
+        if address < 0xffffffff80000000 or address % 4096:
+            raise SystemExit(f"Unexpected kernel segment address: {address:#x}")
+    if subprocess.check_output(["nm", "-u", elf]):
+        raise SystemExit("Kernel has unresolved symbols")
+    print("PASS higher-half ELF layout and permissions")
+
+
+def boot(mode, bios=False):
+    firmware = "BIOS" if bios else "UEFI64"
+    label = f"{firmware}-{mode}"
+    print(f"Booting {label}", flush=True)
+    image = BUILD / f"aether-{mode}.iso"
+    with (BUILD / "packaging.log").open("w") as log:
+        subprocess.run(["sh", ROOT / "tools/iso.sh", "_deps/limine-src",
+                        ROOT / "boot/limine.conf", "xorriso", mode],
+                       cwd=BUILD, stdout=log, stderr=log, check=True)
+    cmd = [sys.executable, ROOT / "tools/qemu.py", "--test", "--image", image]
+    if bios:
+        cmd.append("--bios")
+    guest = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    output = guest.stdout.decode(errors="replace")
+    fault = FAULTS.get(mode)
+    expected = 0x11 if fault else 0x10
+    # isa-debug-exit returns (value << 1) | 1. A reset or timeout must fail.
+    valid = guest.returncode == (expected << 1 | 1)
+    for marker in (f"[boot] {firmware} HHDM=0xffff", "[cpu] GDT TSS IDT=256",
+                   "[acpi] MADT ioapics=", "[ready] bootstrap CPU online"):
+        valid &= marker in output
+    ticks = re.search(r"\[timer\] LAPIC ticks=(\d+)", output)
+    valid &= bool(ticks and int(ticks[1]) >= 3)
+    if fault:
+        valid &= f"[fault] {fault}" in output and "[panic] unhandled interrupt" in output
+        if mode == "double":
+            valid &= "[cpu] IST1 active" in output
+        frames = re.findall(r"\[frame\] (0x[0-9a-f]+)", output)
+        valid &= len(frames) >= 3
+        if frames:
+            trace = subprocess.check_output(
+                ["addr2line", "-Cfp", "-e", BUILD / "kernel.elf", *frames], text=True)
+            output += trace
+            valid &= "inject_fault" in trace and "kernel_main" in trace
+            print(trace, end="")
+    else:
+        valid &= "[panic]" not in output and "[fault]" not in output
+    (BUILD / f"{label}.log").write_text(output)
+    if not valid:
+        raise SystemExit(f"{label} failed (exit {guest.returncode})\n{output}")
+    print(f"PASS {label}", flush=True)
+
+
+if __name__ == "__main__":
+    check_elf()
+    boot("boot")
+    for test in FAULTS:
+        boot(test)
+    boot("boot", bios=True)

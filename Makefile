@@ -1,0 +1,22 @@
+# Optional project-local tools take precedence over system packages.
+ifneq ($(wildcard .tools/usr/bin),)
+export PATH := $(CURDIR)/.tools/usr/bin:$(PATH)
+export LD_LIBRARY_PATH := $(CURDIR)/.tools/usr/lib/x86_64-linux-gnu$(if $(LD_LIBRARY_PATH),:$(LD_LIBRARY_PATH))
+endif
+
+.PHONY: all run debug test clean
+all:
+	cmake -S . -B build -G Ninja
+	cmake --build build
+
+run: all
+	python3 tools/qemu.py
+
+debug: all
+	python3 tools/qemu.py --debug
+
+test: all
+	python3 tests/boot.py
+
+clean:
+	rm -rf build

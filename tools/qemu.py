@@ -1,0 +1,45 @@
+"""Boot the ISO with disposable firmware state. Debugging listens on loopback only."""
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+BUILD = ROOT / "build"
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--debug", action="store_true")
+    parser.add_argument("--bios", action="store_true")
+    parser.add_argument("--image", type=Path, default=BUILD / "aether.iso")
+    parser.add_argument("--test", action="store_true")
+    args = parser.parse_args()
+    with tempfile.TemporaryDirectory() as temp:
+        cmd = ["qemu-system-x86_64", "-machine", "q35", "-m", "256M",
+               "-accel", os.getenv("AETHER_ACCEL", "tcg"), "-nic", "none",
+               "-boot", "d", "-cdrom", str(args.image), "-no-reboot",
+               "-display", "none", "-serial", "stdio", "-monitor", "none"]
+        if not args.bios:
+            firmware = Path(os.getenv("OVMF_DIR", "/usr/share/OVMF"))
+            code = firmware / "OVMF_CODE_4M.fd"
+            nvram = Path(temp) / "vars.fd"
+            shutil.copyfile(firmware / "OVMF_VARS_4M.fd", nvram)
+            cmd += ["-drive", f"if=pflash,format=raw,readonly=on,file={code}",
+                    "-drive", f"if=pflash,format=raw,file={nvram}"]
+        if args.debug:
+            cmd += ["-S", "-gdb", "tcp:127.0.0.1:1234"]
+        if args.test:
+            cmd += ["-device", "isa-debug-exit,iobase=0xf4,iosize=0x04"]
+        try:
+            return subprocess.run(cmd, timeout=45 if args.test else None).returncode
+        except subprocess.TimeoutExpired:
+            raise SystemExit("Timed out waiting for guest exit")
+        except KeyboardInterrupt:
+            return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

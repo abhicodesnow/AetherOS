@@ -1,0 +1,160 @@
+#include "cpu.hpp"
+
+namespace {
+using Byte = const uint8_t;
+volatile uint32_t* lapic;
+uint64_t tick_count;
+
+template<typename T>
+T read(Byte* address) {
+    T value;
+    __builtin_memcpy(&value, address, sizeof(T));
+    return value;
+}
+
+bool checksum(Byte* bytes, uint32_t length) {
+    uint8_t sum = 0;
+    for (uint32_t i = 0; i < length; ++i) sum += bytes[i];
+    return sum == 0;
+}
+
+// Limine base revision 2 provides a direct map of the first 4 GiB.
+Byte* physical(uint64_t address, uint64_t hhdm, uint32_t size) {
+    if (address < 4096 || address > (1ull << 32) - size)
+        panic("unsupported ACPI or APIC address");
+    return reinterpret_cast<Byte*>(hhdm + address);
+}
+
+constexpr unsigned header_size = 36;
+uint32_t table_length(Byte* table, uint64_t hhdm) {
+    auto size = read<uint32_t>(table + 4);
+    if (size < header_size || size > 1024 * 1024) panic("invalid ACPI length");
+    physical(reinterpret_cast<uint64_t>(table) - hhdm, hhdm, size);
+    if (!checksum(table, size)) panic("invalid ACPI checksum");
+    return size;
+}
+
+Byte* find_madt(Byte* rsdp, uint64_t hhdm) {
+    if (__builtin_memcmp(rsdp, "RSD PTR ", 8) || !checksum(rsdp, 20))
+        panic("invalid RSDP");
+    bool extended = rsdp[15] >= 2;
+    if (extended && (read<uint32_t>(rsdp + 20) != 36 || !checksum(rsdp, 36)))
+        panic("invalid extended RSDP");
+    uint64_t root_addr = extended ? read<uint64_t>(rsdp + 24) : 0;
+    if (!root_addr) {
+        extended = false;
+        root_addr = read<uint32_t>(rsdp + 16);
+    }
+    Byte* root = physical(root_addr, hhdm, header_size);
+    if (__builtin_memcmp(root, extended ? "XSDT" : "RSDT", 4)) panic("invalid ACPI root");
+    auto size = table_length(root, hhdm);
+    unsigned stride = extended ? 8 : 4;
+    if ((size - header_size) % stride) panic("truncated ACPI root");
+    for (unsigned i = header_size; i < size; i += stride) {
+        uint64_t addr = extended ? read<uint64_t>(root + i) : read<uint32_t>(root + i);
+        Byte* table = physical(addr, hhdm, header_size);
+        if (!__builtin_memcmp(table, "APIC", 4)) return table;
+    }
+    panic("MADT missing");
+}
+
+volatile uint32_t* mmio(uint64_t address, uint64_t hhdm) {
+    if (address & 0xfff) panic("unaligned APIC");
+    physical(address, hhdm, 4096);
+    return reinterpret_cast<volatile uint32_t*>(hhdm + address);
+}
+
+void mask_ioapic(volatile uint32_t* io) {
+    io[0] = 1; // IOAPICVER through indirect register window
+    unsigned last = (io[4] >> 16) & 0xff;
+    if (last > 119) panic("invalid I/O APIC version");
+    for (unsigned i = 0; i <= last; ++i) {
+        io[0] = 0x10 + 2 * i;
+        io[4] = 1u << 16; // keep masked until a driver owns the IRQ
+        io[0] = 0x11 + 2 * i;
+        io[4] = 0;
+    }
+}
+
+uint64_t configure_madt(Byte* table, uint64_t hhdm) {
+    auto size = table_length(table, hhdm);
+    if (size < 44) panic("truncated MADT");
+    uint64_t local = read<uint32_t>(table + 36);
+    if (read<uint32_t>(table + 40) & 1) {
+        cpu::out8(0x21, 0xff);
+        cpu::out8(0xa1, 0xff);
+    }
+    unsigned controllers = 0;
+    for (unsigned pos = 44; pos < size;) {
+        Byte* entry = table + pos;
+        if (size - pos < 2 || entry[1] < 2 || entry[1] > size - pos)
+            panic("invalid MADT entry");
+        if (entry[0] == 1) {
+            if (entry[1] < 12) panic("truncated I/O APIC entry");
+            mask_ioapic(mmio(read<uint32_t>(entry + 4), hhdm));
+            ++controllers;
+        } else if (entry[0] == 5) {
+            if (entry[1] < 12) panic("truncated LAPIC override");
+            local = read<uint64_t>(entry + 4);
+        }
+        pos += entry[1];
+    }
+    if (!controllers) panic("no I/O APIC");
+    serial::write("[acpi] MADT ioapics=");
+    serial::decimal(controllers);
+    serial::write(" lapic=");
+    serial::hex(local);
+    serial::write("\n");
+    return local;
+}
+
+constexpr unsigned timer_lvt = 0x320 / 4;
+constexpr unsigned initial = 0x380 / 4;
+constexpr unsigned current = 0x390 / 4;
+
+// Measure the local timer against a 10 ms PIT channel 2 one-shot.
+uint32_t calibrate() {
+    constexpr uint16_t count = 11932;
+    const uint8_t original = cpu::in8(0x61);
+    cpu::out8(0x61, original & ~3);
+    cpu::out8(0x43, 0xb0);
+    cpu::out8(0x42, count & 0xff);
+    cpu::out8(0x42, count >> 8);
+    lapic[initial] = 0xffffffff;
+    cpu::out8(0x61, (original & ~2) | 1);
+    for (unsigned i = 0; i < 10000000; ++i) {
+        if (cpu::in8(0x61) & 0x20) {
+            const auto elapsed = 0xffffffff - lapic[current];
+            cpu::out8(0x61, original);
+            if (!elapsed || elapsed == 0xffffffff) panic("invalid timer sample");
+            return elapsed;
+        }
+    }
+    panic("PIT timeout");
+}
+}
+
+void cpu::start_timer(uint64_t rsdp, uint64_t hhdm) {
+    const auto address = configure_madt(find_madt(reinterpret_cast<Byte*>(rsdp), hhdm), hhdm);
+    uint32_t low, high;
+    asm volatile("rdmsr" : "=a"(low), "=d"(high) : "c"(0x1b));
+    if (high || (low & 0xfffff000) != address || (low & 0xc00) != 0x800)
+        panic("expected enabled xAPIC at MADT address");
+    lapic = mmio(address, hhdm);
+    lapic[0xf0 / 4] = 0x100 | spurious_vector;
+    lapic[0x80 / 4] = 0;
+    lapic[timer_lvt] = (1 << 16) | timer_vector;
+    lapic[0x3e0 / 4] = 3; // divide by 16
+    const auto period = calibrate();
+    lapic[timer_lvt] = (1 << 17) | timer_vector;
+    lapic[initial] = period;
+}
+
+void cpu::timer_interrupt() {
+    __atomic_add_fetch(&tick_count, 1, __ATOMIC_RELAXED);
+    lapic[0xb0 / 4] = 0; // EOI
+}
+
+uint64_t cpu::ticks() {
+    return __atomic_load_n(&tick_count, __ATOMIC_RELAXED);
+}
