@@ -156,7 +156,7 @@ def main():
                         if command in terminals:
                             terminals[command].resize(w, h)
                         elif command == "T":
-                            terminals["T"] = Terminal("T", ["bash", "-i"], w, h)
+                            terminals["T"] = Terminal("T", ["bash", "--rcfile", "/run/terminal.sh", "-i"], w, h)
                     elif command in ("key", "edit"):
                         term = terminals.get("T" if command == "key" else "N")
                         if term:

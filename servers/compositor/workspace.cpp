@@ -354,10 +354,10 @@ void refresh_workspace(App app) {
 bool shell_tabs(Rect r,bool click) {
     if (!attached) return false;
     int y=r.y+9;
-    if (button({r.x+14,y,84,32},"Bash",click,bash?accent:0,0x1e3352)) select_bash();
-    if (button({r.x+105,y,127,32},"AetherShell",click,bash?0:accent,0x1e3352)) native_shell();
+    if (button({r.x+14,y,84,32},"Bash",click,bash?accent:0,ink)) select_bash();
+    if (button({r.x+105,y,127,32},"AetherShell",click,bash?0:accent,ink)) native_shell();
     if (!bash) return false;
-    right(r.right()-18,y+21,"Linux   /   apk add <package>",small,muted);
+    right(r.right()-18,y+21,"Alpine   /   apt install <package>",small,muted);
     if (online) terminal.draw({r.x+2,r.y+49,r.w-4,r.h-57},false);
     else waiting(r,true);
     return true;

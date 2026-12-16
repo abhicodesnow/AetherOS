@@ -49,7 +49,7 @@ Click the clock, calendar strip or CPU and RAM meters on the right to open the r
 | **Calendar** browses months and highlights today | **Time Travel** restores WebAssembly checkpoints |
 | **Settings** controls themes, widgets, motion and shortcuts | **Drivers** tests service recovery with confirmation |
 
-Open **Files** to create and edit files, browse directories or copy and move items. In **Terminal → Bash**, try `apk add jq` and `jq --version`. Open **Browser** and enter a URL to browse live pages. [See the workspace guide](docs/workspace.md) for shortcuts, networking and storage.
+Open **Files** to create and edit files, browse directories or copy and move items. In **Terminal → Bash**, try `python3 --version`, `apt install jq` and `jq --version`. Common [apt and snap commands](docs/workspace.md#install-packages) use Alpine repositories. Open **Browser** and enter a URL to browse live pages. [See the workspace guide](docs/workspace.md) for shortcuts, networking and storage.
 
 ## Try a recovery
 

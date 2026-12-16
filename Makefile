@@ -25,6 +25,7 @@ test: all
 	build/wasm-test
 	python3 tests/intent_bridge.py
 	python3 tests/files.py
+	python3 tests/package_commands.py
 	python3 tests/boot.py
 	python3 tests/session.py
 

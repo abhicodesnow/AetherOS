@@ -39,18 +39,18 @@ if [ ! -f /etc/aether-runtime-v1 ]; then
 PS1='\[\e[1;36m\]\u@\h\[\e[0m\] \[\e[1;34m\]\w\[\e[0m\] \$ '
 export EDITOR=nano
 alias ls='ls --color=auto'
-apk() {
-    case "$1" in
-        add|del|update|upgrade|fix|cache) doas /sbin/apk "$@" ;;
-        *) /sbin/apk "$@" ;;
-    esac
-}
 RC
         chown aether:aether /home/aether/.bashrc
     fi
     touch /etc/aether-runtime-v1
     sync
 fi
+# Reinstall the command entry points from the boot overlay on every boot.
+mkdir -p /run/aether-bin
+chmod 755 /run/packages.py
+for name in apk apt apt-get snap; do
+    ln -s /run/packages.py "/run/aether-bin/$name"
+done
 status "Opening workspace"
 export PYTHONPATH=/run/pyte.zip:/run/wcwidth.zip
 python3 -Bu /run/agent.py "$port" || echo 'Workspace stopped'

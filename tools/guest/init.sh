@@ -18,6 +18,6 @@ mount -t ext4 -o commit=1 /dev/vda /new
 [ -x /new/bin/sh ] || tar xzf /base.tar.gz -C /new
 mkdir -p /new/run
 mount -t tmpfs tmpfs /new/run
-cp /start.sh /*.py /*.zip /new/run/
+cp /start.sh /terminal.sh /*.py /*.zip /new/run/
 for fs in dev proc sys; do mount --move /$fs /new/$fs; done
 exec switch_root /new /bin/sh /run/start.sh

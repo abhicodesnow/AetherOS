@@ -47,9 +47,12 @@ def check(folder):
         guest.screen("workspace-files")
         guest.wait("[terminal] PTY connected", guest.click(166, 101))
         time.sleep(.8)
-        type_text(guest, "cat test.txt | tr a-z A-Z > copy.txt\napk add tree && tree --version > installed\n")
-        print("Testing Bash pipelines and an APK installation", flush=True)
-        time.sleep(6)
+        type_text(guest, "cat test.txt | tr a-z A-Z > copy.txt\n"
+                         "apk add Python3 && python3 --version > pyversion\n"
+                         "sudo apt install -y tree && tree --version > installed\n"
+                         "snap install jq && jq --version > jqversion\n")
+        print("Testing Bash pipelines, Python aliases and Alpine installs via apt and snap", flush=True)
+        time.sleep(10)
         guest.screen("workspace-terminal")
         # Use a deterministic site served from the companion itself. The
         # JavaScript click must change the pixels seen in AetherOS.
@@ -77,6 +80,8 @@ def check(folder):
     assert read("Downloads/test.txt").strip() == b"hello aether"
     assert read("test.txt").strip() == b"hello aether"
     assert read("copy.txt").strip() == b"HELLO AETHER"
+    assert read("pyversion").startswith(b"Python 3.")
+    assert read("jqversion").startswith(b"jq-")
     assert b"tree v" in read("installed")
     print("PASS ext4 persistence, Nano, Bash, pipes, downloads and package installation")
 

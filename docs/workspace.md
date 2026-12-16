@@ -35,9 +35,37 @@ Files displays permissions, file sizes and free space. The graphical editor open
 
 **Bash** runs GNU Bash on a Linux pseudo-terminal as `aether`. It supports shell scripts, pipes, job control, history, Tab completion, Ctrl+C and interactive tools. Page Up and Page Down scroll through terminal history. Closing the window leaves the running session available until shutdown. Type `exit` for a new shell. The terminal uses an ASCII font atlas with basic ANSI colors. Some full-screen programs and Unicode characters display differently from a Linux terminal emulator.
 
-Alpine uses musl and `apk`. The interactive shell wraps package changes such as `apk add jq` and `apk del jq` with `doas /sbin/apk`. In a script use that explicit elevated command. Package management grants administrative power in the workspace. Only install packages you trust. Ubuntu packages, programs that require glibc or systemd, and programs that need unavailable hardware may not run.
-
 **AetherShell** runs inside the microkernel guest. Select this tab for `ps | where cpu=0 | sort pid`, `snapshot`, `fault disk`, intents and the other [kernel and service commands](desktop.md#aethershell). The launcher routes native commands to this tab. Search for `bash` to return to Linux. The serial console always controls AetherShell.
+
+## Install packages
+
+Open **Terminal → Bash**. Python 3, Bash, Git, curl and Nano come with the workspace. After updating an existing checkout, close the QEMU window, wait for the launcher to exit and run `make desktop` again. This reloads the command shortcuts and keeps the installed disk and home directory.
+
+```bash
+python3 --version
+apt update
+sudo apt install -y python3-pip python3-requests jq
+python3 -c "import requests; print(requests.__version__)"
+jq --version
+```
+
+The [command shortcuts](../tools/guest/packages.py) print the APK command they run. Downloads come from the Alpine repositories and need internet access. Packages persist on the workspace disk across normal restarts.
+
+| Task | Bash command |
+| --- | --- |
+| Find tools and check installed versions | `apt search editor` or `apt list --installed` |
+| Install a C/C++ toolchain | `apt install build-essential cmake` |
+| Install Node.js and npm | `apt-get install nodejs npm` |
+| Install Go | `snap install go --classic` |
+| Remove a tool | `apt remove jq` or `snap remove go` |
+| Use native Alpine names | `apk add py3-pip` |
+| Show supported commands | `apt --help` |
+
+`apk add Python3` and `apk add python` both resolve to `python3`. In an APK error like `world[Python3]`, `world` means the list of requested packages. Use `apt search python` to look up available names. If `apt update` reports a network error, check the host connection and retry.
+
+These commands cover common package operations and [name aliases](../tools/guest/packages.py) on Alpine Linux. Ubuntu repositories, Debian files, the Snap Store and Snap confinement are unsupported. The `--classic` spelling is accepted for compatibility. Programs that require glibc, systemd or a separate graphical desktop may fail to run.
+
+The interactive `sudo` shortcut accepts package commands only. Package changes use `doas /sbin/apk` inside the VM. Use that explicit command for advanced native APK operations. Only install packages you trust.
 
 ## Browse the web
 
