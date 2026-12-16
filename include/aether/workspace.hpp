@@ -29,7 +29,22 @@ inline bool unpack(const uint8_t* src,unsigned size,uint8_t* dst,unsigned capaci
         unsigned distance=src[i]+256u*src[i+1];
         i+=2;
         if (!distance || distance>out || !length(token&15,capacity-out-4,n)) return false;
-        for (unsigned j=0;j<n+4;++j,++out) dst[out]=dst[out-distance];
+        // Repeating pixels can span most of a page. Grow the available
+        // prefix after each copy so even an overlapping match uses disjoint
+        // memcpy ranges. Tiny matches are cheaper to expand directly.
+        unsigned remaining=n+4;
+        if (remaining<16) {
+            for (unsigned j=0;j<remaining;++j,++out) dst[out]=dst[out-distance];
+        } else {
+            auto* prefix=dst+out-distance;
+            while (remaining) {
+                unsigned chunk=remaining<distance?remaining:distance;
+                __builtin_memcpy(dst+out,prefix,chunk);
+                out+=chunk;
+                remaining-=chunk;
+                distance+=chunk;
+            }
+        }
     }
     return false;
 }

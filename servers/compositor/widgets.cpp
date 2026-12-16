@@ -59,7 +59,7 @@ void paint_widgets(App over) {
     auto r=widget_area();
     int x=r.x,y=r.y;
     backdrop_card({x,y,r.w,clock_h},over==Clock || over==Calendar);
-    label(x+19,y+47,time_string(stats.epoch,false).data,hero,snow);
+    label(x+19,y+47,local_time(false).data,twelve_hour?large:hero,snow);
     label(x+20,y+71,days[today.weekday],body,mist);
     dial(r.right()-53,y+47);
     flat({x+17,y+92,r.w-34,1},snow,52);
@@ -124,16 +124,31 @@ void paint_timeline(bool over,bool add) {
     line(tip-7,cy+6,tip,cy,apricot);
     right(r.right()-17,cy+5,String{}.add("v").num(revision).data,mono,apricot);
 }
-void wallpaper_preview(Rect b,int style) {
-    if (style==1) {
-        flat(b,0x152347);
-        for (int d=1;d<=8;d++) line(b.x,b.y+b.h-10-d,b.right()-1,b.y+12-d,0x7d9efb,70);
-        dot(b.x+b.w/2,b.y+b.h/2,b.h/4,0x879cff);
-        dot(b.x+b.w/2,b.y+b.h/2+3,b.h/4-1,0x282e72);
-    } else {
-        preview(b);
-        if (style==2) flat(b,0x182756,144);
+// The widget column never intersects the shortcut grid. Keep the rendered
+// glass, dials and text for repeated paints within the same clock sample.
+void paint_cards(int hover) {
+    static Word second;
+    static int style=-1, pointing;
+    static unsigned version, count;
+    static bool dark_mode, twelve;
+    [[gnu::section(".pixels")]] static Color pixels[288*900];
+    Rect r{width-295,51,288,height-138};
+    int over=hover>=600 && hover<=620?hover:-1;
+    if (second==stats.epoch && pointing==over && style==wallpaper && dark_mode==night &&
+        twelve==twelve_hour && version==revision && count==snapshots) {
+        bitmap(r,pixels,r.w,r.h);
+        return;
     }
+    paint_widgets(over>=600 && over<600+Apps?App(over-600):Apps);
+    paint_timeline(over==600+Travel,over==620);
+    read_pixels(r,pixels);
+    second=stats.epoch;
+    pointing=over;
+    style=wallpaper;
+    dark_mode=night;
+    twelve=twelve_hour;
+    version=revision;
+    count=snapshots;
 }
 Rect quick_area() { return {width-346,48,328,364}; }
 int quick_target() {
@@ -145,18 +160,18 @@ void paint_quick(int over) {
     shadow(r,21);
     box(r,21,paper,252,edge,245);
     label(r.x+18,r.y+34,"Appearance",header,ink);
-    constexpr const char* titles[]={"Summit","Orbit","Dusk","Dark mode","Desktop widgets",
+    constexpr const char* titles[]={"Dark mode","Desktop widgets",
                                     "Desktop shortcuts","Motion","Open Settings"};
     bool enabled[]={night,widgets,shortcuts,effects};
     for (int i=0;i<8;++i) {
         Rect b=quick_item(i);
         if (i<3) {
             box({b.x-3,b.y-3,b.w+6,b.h+6},6,i==wallpaper?accent:over==i?dim:edge);
-            wallpaper_preview(b,i);
-            center(b.x+b.w/2,b.bottom()+20,titles[i],tiny,i==wallpaper?highlight():dim);
+            preview(b,i);
+            center(b.x+b.w/2,b.bottom()+20,wallpapers[i],tiny,i==wallpaper?highlight():dim);
         } else {
             if (i==over) box(b,10,well);
-            label(b.x+8,b.y+25,titles[i],body,i==7?highlight():ink);
+            label(b.x+8,b.y+25,titles[i-3],body,i==7?highlight():ink);
             if (i==7) {
                 line(b.right()-18,b.y+14,b.right()-13,b.y+19,highlight());
                 line(b.right()-18,b.y+24,b.right()-13,b.y+19,highlight());
@@ -184,6 +199,10 @@ void sync_appearance() {
             shortcuts=record.flags&2;
             widgets=record.flags&4;
             effects=record.flags&8;
+            twelve_hour=record.flags&16;
+            show_seconds=record.flags&32;
+            large_pointer=record.flags&64;
+            hide_previews=record.flags&128;
             recache=dirty=true;
         }
     }
@@ -194,7 +213,8 @@ void sync_appearance() {
     }
     uint8_t index=0;
     while (index<5 && accent!=choices[index]) ++index;
-    auto flags=uint8_t(night | shortcuts<<1 | widgets<<2 | effects<<3);
+    auto flags=uint8_t(night | shortcuts<<1 | widgets<<2 | effects<<3 |
+                       twelve_hour<<4 | show_seconds<<5 | large_pointer<<6 | hide_previews<<7);
     Appearance current{0x31495541,uint8_t(wallpaper),index,flags,0};
     if (last.valid() && (current.wallpaper!=last.wallpaper ||
         current.accent!=last.accent || current.flags!=last.flags)) {

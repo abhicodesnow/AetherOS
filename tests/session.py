@@ -183,11 +183,22 @@ def check_apps(disk):
             raise RuntimeError("Sketch undo failed")
         guest.keys("esc")
         guest.wait("[open] Settings", guest.click(62, 621))
-        light = region(guest.screen("summit"), 945, 352, 145, 130)
-        guest.wait("[desktop] appearance saved", guest.click(795, 300))
-        dusk = region(guest.screen("dusk"), 945, 352, 145, 130)
+        light = region(guest.screen("summit"), 966, 352, 126, 130)
+        # All six wallpapers have distinct pixels outside Settings. Avoid its shadow.
+        backgrounds = {region(guest.screen("gallery"), 966, 352, 126, 130)}
+        for x, y, name in [(630, 300, "orbit"), (450, 430, "dunes"), (640, 430, "aurora"),
+                           (830, 430, "silk"), (795, 300, "dusk")]:
+            guest.wait("[desktop] appearance saved", guest.click(x, y))
+            backgrounds.add(region(guest.screen(name), 966, 352, 126, 130))
+        assert len(backgrounds) == 6, "Wallpaper previews must select distinct backgrounds"
+        dusk = region(guest.screen("dusk"), 966, 352, 126, 130)
         if light == dusk:
             raise RuntimeError("Wallpaper selection failed")
+        guest.click(830, 211)
+        for y in (286, 358, 430, 502):
+            guest.wait("[desktop] appearance saved", guest.click(875, y))
+        guest.move(750, 550)
+        preferences = region(guest.screen("preferences"), 850, 260, 66, 264)
         guest.keys("esc")
         guest.click(1061, 18)
         guest.wait("[desktop] appearance saved", guest.click(1137, 215))
@@ -201,7 +212,7 @@ def check_apps(disk):
     try:
         guest.connect()
         restored = guest.screen("personalized")
-        if dusk != region(restored, 945, 352, 145, 130) or night != region(restored, 25, 2, 115, 31):
+        if dusk != region(restored, 966, 352, 126, 130) or night != region(restored, 25, 2, 115, 31):
             raise RuntimeError("Wallpaper or dark mode did not survive a restart")
         # Return to the original colors before comparing the saved text pixels.
         guest.click(1061, 18)
@@ -209,6 +220,15 @@ def check_apps(disk):
         guest.keys("esc")
         if region(guest.screen("day"), 25, 2, 115, 31) == night:
             raise RuntimeError("Dark mode did not change the menu bar")
+        guest.wait("[open] Settings", guest.click(62, 621))
+        guest.click(830, 211)
+        guest.move(750, 550)
+        assert preferences == region(guest.screen("preferences-restored"), 850, 260, 66, 264)
+        guest.wait("[desktop] appearance saved", guest.click(832, 575))
+        guest.move(750, 550)
+        assert preferences != region(guest.screen("preferences-defaults"), 850, 260, 66, 264)
+        guest.click(911, 154)  # Close Settings before testing the overview window count.
+        print("PASS wallpaper gallery, preferences persistence and reset")
         guest.click(194, 16)
         guest.screen("launcher")
         guest.wait("[open] Notes", guest.click(422, 280))

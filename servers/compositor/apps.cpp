@@ -23,6 +23,12 @@ String time_string(Word seconds,bool show_seconds) {
     if (show_seconds) text.add(':').num(seconds%60,2);
     return text;
 }
+String local_time(bool seconds) {
+    if (!twelve_hour) return time_string(stats.epoch,seconds);
+    Word hour=stats.epoch/3600%24;
+    auto result=time_string(((hour+11)%12+1)*3600+stats.epoch%3600,seconds);
+    return result.add(hour<12?" AM":" PM");
+}
 namespace {
 struct Note {
     char data[2048];
@@ -244,7 +250,8 @@ void clock_app(Rect r,bool click) {
     if (button({x-120,y+22,116,34},"Local time",click,!stopwatch?accent:0)) stopwatch=false;
     if (button({x+4,y+22,116,34},"Stopwatch",click,stopwatch?accent:0)) stopwatch=true;
     auto duration=elapsed+(running?now-start_time:0);
-    center(x,y+156,time_string(stopwatch?duration/100:stats.epoch).data,display_xl,ink);
+    auto clock=stopwatch?time_string(duration/100):local_time(true);
+    center(x,y+156,clock.data,!stopwatch && twelve_hour?display_l:display_xl,ink);
     if (stopwatch) {
         if (button({x-112,y+203,104,39},running?"Pause":"Start",click,accent)) {
             if (running) elapsed+=now-start_time;
@@ -258,36 +265,92 @@ void clock_app(Rect r,bool click) {
     }
 }
 void settings(Rect r,bool click) {
-    int x=r.x+24,y=r.y+38;
-    label(x,y,"Wallpaper",title,ink);
-    const char* titles[]={"Summit","Orbit","Dusk"};
-    int step=(r.w-40)/3;
+    static int tab;
+    int x=r.x+22,y=r.y+16,w=r.w-44;
+    const char* sections[]={"Appearance","Desktop","Preferences"};
+    box({x,y,w,40},12,well);
     for (int i=0;i<3;++i) {
-        Rect b{x+i*step,y+19,step-10,min(123,(step-10)*5/8)};
-        box({b.x-4,b.y-4,b.w+8,b.h+8},8,wallpaper==i?accent:edge);
-        wallpaper_preview(b,i);
-        center(b.x+b.w/2,b.bottom()+26,titles[i],small,wallpaper==i?highlight():dim);
-        if (click && b.hit(mx,my)) { wallpaper=i; recache=true; }
+        Rect b{x+4+i*(w-8)/3,y+4,(w-8)/3,32};
+        if (button(b,sections[i],click,i==tab?accent:0)) { tab=i; return; }
     }
-    y+=min(123,(step-10)*5/8)+92;
-    label(x,y,"Accent color",body,ink);
-    for (int i=0;i<6;++i) {
-        int px=x+174+i*44;
-        if (choices[i]==accent) dot(px,y-5,18,ink);
-        dot(px,y-5,16,snow); dot(px,y-5,13,choices[i]);
-        if (click && Rect{px-18,y-23,36,36}.hit(mx,my)) accent=choices[i];
+    if (!tab) {
+        int gap=14, step=(w+gap)/3, h=min(92,(r.h-224)/2);
+        for (int i=0;i<int(wallpaper_count);++i) {
+            Rect b{x+i%3*step,y+62+(i/3)*(h+39),step-gap,h};
+            Rect hit{b.x,b.y,b.w,h+24};
+            bool over=hovered(hit), selected=i==wallpaper;
+            box({b.x-4,b.y-4,b.w+8,h+8},7,selected?accent:over?dim:edge);
+            preview(b,i);
+            center(b.x+b.w/2,b.bottom()+23,wallpapers[i],small,selected?highlight():ink);
+            if (selected) {
+                int cx=b.right()-16,cy=b.y+16;
+                dot(cx,cy,11,snow);
+                dot(cx,cy,10,accent);
+                for (int k=0;k<2;k++) {
+                    line(cx-5,cy+k,cx-2,cy+3+k,snow);
+                    line(cx-2,cy+3+k,cx+5,cy-4+k,snow);
+                }
+            }
+            if (click && hit.hit(mx,my) && !selected) { wallpaper=i; recache=true; }
+        }
+        int cy=r.bottom()-47;
+        flat({x,cy-35,w,1},edge);
+        label(x,cy+6,"Accent color",title,ink);
+        for (int i=0;i<6;++i) {
+            int px=x+w-254+i*46;
+            bool over=hovered({px-20,cy-20,40,40});
+            if (choices[i]==accent || over) dot(px,cy,19,choices[i]==accent?ink:dim);
+            dot(px,cy,16,paper); dot(px,cy,14,choices[i]);
+            if (click && Rect{px-20,cy-20,40,40}.hit(mx,my)) accent=choices[i];
+        }
+        return;
     }
-    y+=59;
-    flat({x,y-34,r.w-48,1},edge);
-    label(x,y,"Desktop shortcuts",body,ink);
-    if (button({r.right()-120,y-23,96,34},shortcuts?"Shown":"Hidden",click,shortcuts?accent:0)) {
-        shortcuts=!shortcuts;
-        recache=true;
+    int step=min(72,(r.h-138)/4);
+    int top=y+58;
+    card({x,top,w,4*step});
+    auto toggle=[&](int i,const char* name,const char* hint,bool& value,bool invert=false) {
+        int cy=top+i*step+step/2;
+        Rect row{x+5,cy-step/2+3,w-10,step-6};
+        bool over=hovered(row);
+        if (i) flat({x+18,cy-step/2,w-36,1},edge);
+        if (over) box(row,9,well);
+        label(x+19,cy-3,name,body,ink);
+        label(x+19,cy+18,hint,small,dim);
+        bool on=value!=invert;
+        box({x+w-66,cy-12,46,24},12,on?accent:dim);
+        dot(x+w-(on?32:54),cy,9,snow);
+        if (click && row.hit(mx,my)) value=!value;
+        return click && row.hit(mx,my);
+    };
+    if (tab==1) {
+        if (toggle(0,"Dark mode","Use darker windows and menus.",night)) set_theme(night);
+        if (toggle(1,"Desktop shortcuts","Show application icons on the desktop.",shortcuts)) recache=true;
+        toggle(2,"Widgets","Show the clock, resource meters and checkpoints.",widgets);
+        toggle(3,"Dock previews","Preview open windows when hovering over the dock.",hide_previews,true);
+    } else {
+        toggle(0,"Reduce motion","Skip window fades and dock animations.",effects,true);
+        toggle(1,"Large pointer","Double the pointer size for better visibility.",large_pointer);
+        toggle(2,"12-hour clock","Show local time with AM and PM.",twelve_hour);
+        toggle(3,"Show seconds","Include seconds in the menu bar clock.",show_seconds);
     }
-    int bottom=r.bottom()-51;
-    if (button({x,bottom,136,30},night?"Dark mode":"Light mode",click,night?accent:0)) set_theme(!night);
-    if (button({x+148,bottom,145,30},widgets?"Widgets on":"Widgets off",click,widgets?accent:0)) widgets=!widgets;
-    if (button({x+305,bottom,145,30},effects?"Motion on":"Motion off",click,effects?accent:0)) effects=!effects;
+    int bottom=r.bottom()-47;
+    label(x,bottom+21,tab==1?"Desktop layout":"Time format",small,dim);
+    if (tab==2) {
+        auto sample=String{}.add(twelve_hour?"09:41":"21:41");
+        if (show_seconds) sample.add(":00");
+        if (twelve_hour) sample.add(" PM");
+        label(x+115,bottom+21,sample.data,mono,highlight());
+    }
+    if (button({x+w-164,bottom,164,32},"Restore defaults",click)) {
+        if (tab==1) {
+            set_theme(false);
+            recache=shortcuts=widgets=true;
+            hide_previews=false;
+        } else {
+            effects=true;
+            large_pointer=twelve_hour=show_seconds=false;
+        }
+    }
 }
 }
 
@@ -309,12 +372,12 @@ void service_notes() {
         note.error=state==failed;
         if (state==saved) sys::print("[notes] saved\n");
         __atomic_store_n(&m.op,idle,__ATOMIC_RELEASE);
-        dirty=true;
+        invalidate(Notes);
     } else if (state==idle && note.modified && !note.ram && now>=note.save_at) {
         __builtin_memcpy(m.bytes,note.data,sizeof(note.data));
         note.modified=false;
         __atomic_store_n(&m.op,save_note,__ATOMIC_RELEASE);
-        dirty=true;
+        invalidate(Notes);
     }
 }
 bool sketch_move(Rect r,bool start) {

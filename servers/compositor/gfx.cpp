@@ -80,6 +80,27 @@ void rounded(Rect r, int radius, Color c, int alpha, Color rim, int border, bool
             continue;
         }
         for (int x = visible.x; x < visible.right(); ++x) {
+            if (x==lx && rx>lx && radius>0) {
+                // The distance to a horizontal edge is constant across this span.
+                int stop=min(rx,visible.right());
+                Color inner=border && dy==radius ? blend(c,rim,border) : c;
+                auto* row=surface+y*width;
+                if (glass) {
+                    auto* base=reduced+(y/4)*(width/4);
+                    for (;x<stop;++x) {
+                        auto fill=blend(base[x/4],c,alpha);
+                        row[x]=border && dy==radius ? blend(fill,rim,border) : fill;
+                    }
+                } else if (alpha==255) {
+                    for (;x<stop;++x) row[x]=inner;
+                } else {
+                    for (;x<stop;++x) {
+                        auto fill=blend(row[x],c,alpha);
+                        row[x]=border && dy==radius ? blend(fill,rim,border) : fill;
+                    }
+                }
+                if (x>=visible.right()) break;
+            }
             int dx = max(lx-x, x-rx);
             float dist = (dx > 0 && dy > 0 ? __builtin_sqrtf(float(dx*dx + dy*dy)) :
                           float(max(dx,dy))) - radius;
@@ -118,19 +139,47 @@ static Color landscape(int x, int y) {
     return src[0] | (Color(src[1]) << 8) | (Color(src[2]) << 16);
 }
 
-void preview(Rect r) {
-    for (int y=0; y<r.h; ++y)
-        for (int x=0; x<r.w; ++x)
-            pixel(r.x+x,r.y+y,landscape(x*1280/r.w,y*800/r.h),255);
+#include "wallpaper.hpp"
+
+static void render_art(Color* dest,int w,int h,int style) {
+    static art::Column columns[max_w];
+    for (int x=0;x<w;++x) columns[x].prepare(float(x)/w,style);
+    for (int y=0;y<h;++y) {
+        float v=float(y)/h;
+        for (int x=0;x<w;++x) {
+            if (style==0 || style==2) {
+                Color c=landscape(x*1280/w,y*800/h);
+                dest[y*w+x]=style==2?blend(c,0x182756,144):c;
+            } else dest[y*w+x]=columns[x].sample(style,v,noise(y*w+x));
+        }
+    }
 }
 
+void preview(Rect r,int style) {
+    constexpr int w=192,h=120;
+    [[gnu::section(".pixels")]] static Color thumbs[abi::wallpaper_count][w*h];
+    static bool ready[abi::wallpaper_count];
+    if (!ready[style]) {
+        render_art(thumbs[style],w,h,style);
+        ready[style]=true;
+    }
+    bitmap(r,thumbs[style],w,h);
+}
+
+void read_pixels(Rect r,Color* out) {
+    for (int y=0;y<r.h;y++)
+        __builtin_memcpy(out+y*r.w,surface+(r.y+y)*width+r.x,r.w*4);
+}
 void capture(Rect r, Color* out, int w, int h) {
     r=clip(r);
     if (r.w<=0 || r.h<=0) return;
+    int columns[max_w];
+    if (w>max_w) return;
+    for (int x=0;x<w;x++) columns[x]=x*r.w/w;
     for (int y=0;y<h;y++) {
         const auto* src=surface+(r.y+y*r.h/h)*width+r.x;
         for (int x=0;x<w;x++) {
-            int a=x*r.w/w, b=min(a+1,r.w-1);
+            int a=columns[x], b=min(a+1,r.w-1);
             *out++=((src[a]&0xfefefe)>>1)+((src[b]&0xfefefe)>>1);
         }
     }
@@ -139,9 +188,17 @@ void capture(Rect r, Color* out, int w, int h) {
 void bitmap_region(Rect dest, const uint32_t* data, int stride, int rows, Rect region) {
     int x1=max(dest.x,region.x), x2=min(dest.right(),region.right());
     int y1=max(dest.y,region.y), y2=min(dest.bottom(),region.bottom());
+    x1=max(0,x1); x2=min(width,x2);
+    y1=max(0,y1); y2=min(height,y2);
+    if (x2<=x1 || y2<=y1) return;
+    int column[max_w];
+    if (dest.w!=stride)
+        for (int x=x1;x<x2;++x) column[x]=(x-dest.x)*stride/dest.w;
     for (int y=y1; y<y2; ++y) {
         const auto* row = data + ((y-dest.y) * rows / dest.h) * stride;
-        for (int x=x1;x<x2;++x) pixel(x,y,row[(x-dest.x)*stride/dest.w],255);
+        auto* out=surface+y*width;
+        if (dest.w==stride) __builtin_memcpy(out+x1,row+(x1-dest.x),(x2-x1)*4);
+        else for (int x=x1;x<x2;++x) out[x]=row[column[x]];
     }
 }
 void bitmap(Rect dest, const uint32_t* data, int stride, int rows) {
@@ -154,10 +211,12 @@ struct Raster {
     int size;
     Color pixels[64*64];
 };
-[[gnu::section(".pixels")]] static Raster rasters[16][5];
+[[gnu::section(".pixels")]] static Raster rasters[16][14];
 void icon(int index, int x, int y, int size) {
     if (unsigned(index) >= 16 || size<=0 || size>80) return;
-    int slot=size==50?0:size<=32?1:size==58?2:size==60?3:4;
+    int slot=size>=50 && size<=62 && !(size%2)?(size-50)/2:
+             size>=42 && size<50 && !(size%2)?7+(size-42)/2:
+             size==26?11:size<=32?12:13;
     auto& cache=rasters[index][slot];
     if (cache.size==size) {
         for (int j=0;j<size;++j) for (int i=0;i<size;++i) {
@@ -202,7 +261,13 @@ void shadow(Rect r, int radius, int lower, int upper) {
     for (int y=max(lower,r.y-11);y<min(min(height,upper),r.bottom()+25);++y) {
         int dy=max(0,max(top-y,y-bottom));
         for (int x=max(0,r.x-18);x<min(width,r.right()+18);++x) {
-            if (x==left && !dy && right>left) x=right;
+            if (x==left && right>left) {
+                if (dy) {
+                    int f=clamp(radius+18-dy,0,21);
+                    flat({left,y,right-left,1},0x101628,f*f/4);
+                }
+                x=right;
+            }
             int dx=max(0,max(left-x,x-right));
             int distance=dx && dy ? int(__builtin_sqrtf(float(dx*dx+dy*dy))) : dx+dy;
             int fade=clamp(radius+18-distance,0,21);
@@ -212,37 +277,9 @@ void shadow(Rect r, int radius, int lower, int upper) {
 }
 
 void backdrop(int style) {
-    // The limb of an illuminated planet. Layer narrow scattering bands over
-    // two broad glows, with an oblique ring and a deterministic star field.
-    for (int y = 0; y < height; ++y) {
-        for (int x = 0; x < width; ++x) {
-            if (style != 1) {
-                auto rgb = landscape(x*1280/width,y*800/height);
-                if (style == 2) rgb = blend(rgb,0x182756,144);
-                surface[y*width+x] = rgb;
-                if (!(x%4) && !(y%4)) reduced[(y/4)*(width/4)+x/4] = rgb;
-                continue;
-            }
-            float u = float(x) / width, v = float(y) / height;
-            auto seed = noise(y*width+x);
-            float d = v - (.145f + .81f*square(u - 1.12f));
-            float band = v - (.39f + .85f*square(u - .12f));
-            auto rgb = blend(0x07090f, 0x132b4f, glow(u+v-.4f, .39f, 134));
-            rgb = blend(rgb, 0x473493, glow(band, .15f, 139));
-            rgb = blend(rgb, 0x3c8fee, glow(d, .13f, 138));
-            if (d < 0 && seed % 471 == 0) rgb = blend(rgb, 0xe6f1ff, 36 + (seed >> 25));
-            if (d >= 0) {
-                rgb = blend(0x060915, 0x1d2055, glow(d, .083f, 176));
-                rgb = blend(rgb, 0x482885, glow(band, .18f, 105));
-            }
-            rgb = blend(rgb, 0x23beff, glow(d, .013f, 112));
-            rgb = blend(rgb, 0xa4ecff, glow(d, .0013f, 189));
-            rgb = blend(rgb, 0x8f7cff, glow(band, .028f, 50));
-            rgb = blend(rgb, 0xffffff, seed & 3);
-            surface[y*width+x] = rgb;
-            if (!(x%4) && !(y%4)) reduced[(y/4)*(width/4)+x/4] = rgb;
-        }
-    }
+    render_art(surface,width,height,style);
+    for (int y=0;y<height;y+=4) for (int x=0;x<width;x+=4)
+        reduced[(y/4)*(width/4)+x/4]=surface[y*width+x];
     blur();
 }
 
@@ -259,10 +296,7 @@ static void copy_rect(Color* dest, const Color* src, Rect area) {
 }
 void remember_layer(Rect area) { copy_rect(underlay,surface,area); }
 void repaint_layer(Rect area) { copy_rect(surface,underlay,area); }
-void remember_window(Rect r) {
-    for (int y=0;y<r.h;y++)
-        __builtin_memcpy(previous+y*r.w,surface+(r.y+y)*width+r.x,r.w*4);
-}
+void remember_window(Rect r) { read_pixels(r,previous); }
 void move_window(Rect r) {
     // Skip the transparent corners of the 15px radius frame.
     constexpr int inset[]={15,10,8,6,5,4,3,3,2,2,1,1,1,1,1};
@@ -413,6 +447,7 @@ static void animate(Color* vram) {
     }
 }
 
+bool large_pointer;
 void cursor(int x, int y) {
     // A burst of PS/2 packets has only one previously presented cursor.
     mouse.x = x;
@@ -421,19 +456,24 @@ void cursor(int x, int y) {
 void present() {
     static Rect last_mouse{-30,-30,17,23};
     damage(last_mouse);
+    int scale=large_pointer?2:1;
+    mouse.w=17*scale;
+    mouse.h=23*scale;
     last_mouse=mouse;
-    Color saved[23][17];
+    Color saved[46][34];
     auto r = clip(mouse);
     if (r.w > 0 && r.h > 0) {
         damage(r);
         for (int j = 0; j < r.h; ++j)
             __builtin_memcpy(saved[j], surface+(j+r.y)*width+r.x, r.w*4);
-        for (int j = 0; j < 20; ++j) {
-            int w = j < 14 ? j+1 : (20-j);
-            for (int i = 0; i < w; ++i)
-                pixel(r.x+i,r.y+j,(i == 0 || i == w-1 || j == 13) ? 0xffffff : 0x101629,255);
+        for (int j=0;j<20*scale;++j) {
+            int w=j<14*scale?j+scale:20*scale-j;
+            for (int i=0;i<w;++i)
+                pixel(r.x+i,r.y+j,i<scale || i>=w-scale || j/scale==13 ? 0xffffff : 0x101629,255);
         }
-        for (int i = 0; i < 5; ++i) line(r.x+4+i,r.y+12,r.x+8+i,r.y+20,(i==0||i==4)?0xffffff:0x101629);
+        for (int i=0;i<5*scale;++i)
+            line(r.x+4*scale+i,r.y+12*scale,r.x+8*scale+i,r.y+20*scale,
+                 i<scale || i>=4*scale?0xffffff:0x101629);
     }
     auto* vram = reinterpret_cast<Color*>(abi::display_va);
     for (unsigned i = 0; i < count; ++i) {

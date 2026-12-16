@@ -1,5 +1,6 @@
 #include "cap/space.hpp"
 #include <aether/ring.hpp>
+#include <aether/session.hpp>
 #include <aether/workspace.hpp>
 #include <string.h>
 #include <assert.h>
@@ -53,6 +54,18 @@ int main() {
     assert(!workspace::unpack(invalid,sizeof(invalid),decoded,sizeof(decoded)));
     assert(!workspace::unpack(compressed,sizeof(compressed)-1,decoded,sizeof(decoded)));
     assert(!workspace::unpack(compressed,sizeof(compressed),decoded,6));
+    uint8_t pixels[1031]{};
+    const uint8_t solid[]={0x3f,'r','g','b',3,0,255,255,255,244,0};
+    assert(workspace::unpack(solid,sizeof(solid),pixels,sizeof(pixels)));
+    assert(!workspace::unpack(solid,sizeof(solid),pixels,sizeof(pixels)-1));
+    for (unsigned i=0;i<sizeof(pixels);i++) assert(pixels[i]=="rgb"[i%3]);
+    abi::Appearance original{0x31495541,2,5,15,0};
+    assert(original.valid());
+    abi::Appearance extended{0x31495541,5,5,255,0};
+    assert(extended.valid());
+    extended.wallpaper=abi::wallpaper_count;
+    assert(!extended.valid());
+    puts("PASS legacy preferences and extended wallpaper bounds");
     puts("PASS workspace framing and bounded frame decompression");
     puts("PASS generation, attenuation, revocation, exhaustion and ring wraparound");
 }

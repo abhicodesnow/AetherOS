@@ -27,7 +27,8 @@ Workspace workspaces[desks];
 int current;
 constexpr Color sea=0x78ead9, peach=0xffbc82;
 
-bool dragging, drawing, widget_refresh, dock_refresh;
+bool dragging, drawing, widget_refresh, dock_refresh, bar_refresh;
+unsigned updates, shortcut_changes;
 int grab_x, grab_y;
 unsigned last_buttons;
 enum Overlay { None, Drawer, Search, Quick, Overview };
@@ -37,6 +38,7 @@ int length, selection;
 int hover=-1;
 Word hover_time, last_motion;
 int lift[Apps+1];
+unsigned changed_slots;
 App recent[Apps];
 int opened;
 constexpr int thumb_w=184, thumb_h=108;
@@ -296,6 +298,29 @@ void draw_shortcut(int i) {
         center(x+offset,y+s+19,name,small,0x13233c);
     center(x,y+s+18,name,small,snow);
 }
+void emphasize(int i) {
+    box(shortcut(i),13,snow,40,snow,70);
+    draw_shortcut(i);
+}
+// An icon under a window or its shadow needs the complete stacking order.
+bool unobstructed(int i) {
+    auto r=shortcut(i);
+    for (int n=0;n<visible;n++) {
+        auto w=windows[stack[n]].frame;
+        if (r.x<w.right()+18 && r.right()>w.x-18 &&
+            r.y<w.bottom()+25 && r.bottom()>w.y-11) return false;
+    }
+    return true;
+}
+void repaint_shortcuts() {
+    for (int i=0;i<Apps;i++) if (shortcut_changes&(1u<<i)) {
+        auto r=shortcut(i);
+        restore_panel(r);
+        if (hover==10+Apps+i) emphasize(i);
+        remember_layer(r);
+        damage(r);
+    }
+}
 void render_base() {
     backdrop(wallpaper);
     if (shortcuts) {
@@ -359,8 +384,13 @@ void menubar() {
     String date;
     date.add(weekdays[today.weekday]).add(", ").add(months[today.month-1][0])
         .add(months[today.month-1][1]).add(months[today.month-1][2]).add(' ').num(today.day);
-    label(x+86,23,date.data,small,snow);
-    right(width-20,24,time_string(stats.epoch,false).data,body,sea);
+    auto clock=local_time(show_seconds);
+    int room=width-30-measure(clock.data,body)-(x+86);
+    if (measure(date.data,small)>room)
+        date=String{}.add(months[today.month-1][0]).add(months[today.month-1][1])
+                     .add(months[today.month-1][2]).add(' ').num(today.day);
+    label(x+86,23,date.data,small,snow,room);
+    right(width-20,24,clock.data,body,sea);
 }
 void update_dock() {
     int step=clamp(now-last_motion,1,9);
@@ -371,6 +401,7 @@ void update_dock() {
         int d=max(i-hover,hover-i);
         int target=!pointed?0:d==0?12:d==1?4:0;
         if (target==lift[i]) continue;
+        changed_slots|=1u<<i;
         int delta=target-lift[i];
         lift[i]+=effects ? clamp(delta,-step*2,step*2) : delta;
         dock_refresh=true;
@@ -386,9 +417,22 @@ Rect dock_strip(bool preview) {
     return {r.x-103,r.y-margin,r.w+206,margin+height-r.y};
 }
 bool preview_visible;
-void draw_dock() {
-    preview_visible=false;
+void dock_shelves() {
     auto r=dock();
+    // Window shadows stop above the dock. Only the wallpaper, theme or
+    // number of running applications can change the shelf background.
+    static int style=-1, span;
+    static bool dark_mode;
+    static_assert(Apps*59+59+38<=960);
+    [[gnu::section(".pixels")]] static Color shelf_pixels[960*(dock_h+4)];
+    Rect area{r.x,r.y,r.w,r.h+4};
+    if (style==wallpaper && span==r.w && dark_mode==night) {
+        bitmap(area,shelf_pixels,area.w,area.h);
+        return;
+    }
+    style=wallpaper;
+    span=r.w;
+    dark_mode=night;
     // Three separate shelves keep launch, everyday apps and system tools legible.
     for (int group=0;group<3;++group) {
         int start=group==0?0:group==1?1:8;
@@ -403,7 +447,16 @@ void draw_dock() {
             flat({mid-19,r.y,38,2},group==1?peach:sea);
         }
     }
+    read_pixels(area,shelf_pixels);
+}
+int tip_slot=-1;
+void draw_dock(unsigned slots=~0u) {
+    auto r=dock();
+    preview_visible=false;
+    tip_slot=-1;
+    changed_slots=0;
     for (int i=0;i<pin_count();++i) {
+        if (!(slots&(1u<<i))) continue;
         auto app=pinned(i);
         auto b=slot(i);
         int x=b.x+29;
@@ -418,9 +471,10 @@ void draw_dock() {
             else dot(x,r.y+64,2,windows[app].owner==current?snow:peach);
         }
         if (over) {
+            tip_slot=i;
             const char* tip=app==Apps?"All applications":catalog[app].name;
             int w=measure(tip,small)+24;
-            if (!hover_time && app!=Apps && windows[app].open && previews[app].w) {
+            if (!hide_previews && !hover_time && app!=Apps && windows[app].open && previews[app].w) {
                 preview_visible=true;
                 auto& p=previews[app];
                 int left=clamp(x-104,8,width-216);
@@ -439,8 +493,7 @@ void draw_dock() {
 void window(App app, bool focus, bool click=false) {
     auto r=windows[app].frame;
     if (!click) {
-        if (dragging && focus) shadow(r,15,bar,dock().y-2);
-        else shadow(r,15);
+        shadow(r,15,bar,dock().y-2);
         box(r,15,app==Terminal?dark:paper,255,night?edge:snow,190);
         box({r.x+1,r.y+1,r.w-2,title_h-1},14,focus?tile:paper);
         flat({r.x+1,r.y+25,r.w-2,21},focus?tile:paper);
@@ -507,11 +560,31 @@ struct DragCache {
 DragCache drag_cache;
 bool dock_cached;
 void repaint_dock() {
-    bool preview=preview_visible || (hover>=0 && hover<pin_count() && !hover_time);
-    auto strip=dock_strip(preview);
-    repaint_layer(strip);
-    draw_dock();
-    damage(strip);
+    // The cached strip includes the translucent shelves. Restore only the
+    // moving icons and the previous label, unless a thumbnail covered them.
+    auto r=dock();
+    if (preview_visible) {
+        auto strip=dock_strip(true);
+        repaint_layer(strip);
+        damage(strip);
+        draw_dock();
+    } else {
+        if (tip_slot>=0) {
+            Rect old{slot(tip_slot).x+29-103,r.y-50,206,31};
+            repaint_layer(old);
+            damage(old);
+        }
+        if (hover>=0 && hover<pin_count()) changed_slots|=1u<<hover;
+        for (int i=0;i<pin_count();++i) if (changed_slots&(1u<<i)) {
+            auto b=slot(i);
+            Rect icon_area{b.x-3,r.y-8,65,76};
+            repaint_layer(icon_area);
+            damage(icon_area);
+        }
+        draw_dock(changed_slots);
+        if (preview_visible) damage(dock_strip(true));
+        else if (tip_slot>=0) damage({slot(tip_slot).x+29-103,r.y-50,206,31});
+    }
     dock_refresh=false;
 }
 bool repaint_drag() {
@@ -523,7 +596,12 @@ bool repaint_drag() {
     int right=max(old.right(),r.right())+18;
     int bottom=min(dock().y-2,max(old.bottom(),r.bottom())+25);
     Rect patch{left,top,right-left,bottom-top};
-    repaint_layer(patch);
+    // The cached window overwrites the interior. Only the exposed strips,
+    // shadow and rounded corners need the desktop underneath restored.
+    repaint_layer({left,top,patch.w,r.y+15-top});
+    repaint_layer({left,r.bottom()-15,patch.w,bottom-r.bottom()+15});
+    repaint_layer({left,r.y+15,r.x-left,r.h-30});
+    repaint_layer({r.right(),r.y+15,right-r.right(),r.h-30});
     shadow(r,15,bar,dock().y-2);
     move_window(r);
     damage(patch);
@@ -536,15 +614,8 @@ void draw() {
     drag_cache.valid=dock_cached=false;
     if (recache) render_base();
     restore_panel(screen());
-    if (hover>=10+Apps && hover<10+2*Apps && shortcuts) {
-        int i=hover-10-Apps;
-        box(shortcut(i),13,snow,40,snow,70);
-        draw_shortcut(i);
-    }
-    if (widgets) {
-        paint_widgets(hover>=600 && hover<600+Apps?App(hover-600):Apps);
-        paint_timeline(hover==610,hover==620);
-    }
+    if (hover>=10+Apps && hover<10+2*Apps && shortcuts) emphasize(hover-10-Apps);
+    if (widgets) paint_cards(hover);
     for(int i=0;i<visible;++i) {
         if (dragging && i==visible-1 && snap_target()!=2) {
             auto snap=snap_frame(snap_target());
@@ -553,6 +624,7 @@ void draw() {
         }
         if (moving && i==visible-1) {
             menubar();
+            dock_shelves();
             draw_dock();
             remember_layer(screen());
         }
@@ -568,6 +640,7 @@ void draw() {
         drag_cache={r,snap_target(),app,true};
     } else {
         menubar();
+        dock_shelves();
         if (!overlay) {
             remember_layer(dock_strip(true));
             dock_cached=true;
@@ -666,8 +739,24 @@ void pointer(Input e) {
     if (over!=hover) {
         auto neutral=[](int h) { return h==-1 || (h>=300 && h<300+Apps); };
         auto on_dock=[](int h) { return h>=0 && h<pin_count(); };
+        auto icon=[](int h) { return h>=10+Apps && h<10+2*Apps; };
+        auto control=[](int h) { return h>=400 && h<500; };
+        auto menu=[](int h) { return (h>=100 && h<110) || (h>=120 && h<123); };
         if (!overlay && (neutral(hover) || on_dock(hover)) && (neutral(over) || on_dock(over))) {
             if (on_dock(hover) || on_dock(over)) dock_refresh=true;
+        } else if (!overlay && !toast.until && tip_slot<0 && shortcuts &&
+                   (neutral(hover) || icon(hover)) && (neutral(over) || icon(over))) {
+            int targets[]={hover,over};
+            for (int h : targets) if (icon(h)) {
+                int index=h-10-Apps;
+                if (unobstructed(index)) shortcut_changes|=1u<<index;
+                else dirty=true;
+            }
+        } else if (!overlay && visible && (neutral(hover) || control(hover)) &&
+                   (neutral(over) || control(over)) && !remote_console(stack[visible-1])) {
+            invalidate(stack[visible-1]);
+        } else if (!overlay && (neutral(hover) || menu(hover)) && (neutral(over) || menu(over))) {
+            bar_refresh=true;
         } else dirty=true;
         hover=over;
         hover_time=now;
@@ -737,19 +826,22 @@ void pointer(Input e) {
 void handle(Input e) {
     unsigned key=e.key;
     if (!key) { pointer(e); return; }
-    dirty=true;
     if (key==wheel_up || key==wheel_down) {
-        if (!overlay && visible && windows[stack[visible-1]].frame.hit(mx,my))
-            workspace_key(stack[visible-1],key);
+        if (!overlay && visible && windows[stack[visible-1]].frame.hit(mx,my)) {
+            App app=stack[visible-1];
+            if (workspace_key(app,key) && app==Files && !remote_console(app)) invalidate(app);
+        }
         return;
     }
+    if (overlay) dirty=true;
     if (key&serial_mask) {
         native_shell();
         if (!visible || stack[visible-1]!=Terminal) launch(Terminal);
         terminal_input(key&127);
+        invalidate(Terminal);
     } else if (key>=desk_key && key<desk_key+desks) change_desk(key-desk_key);
     else if (key>=send_desk_key && key<send_desk_key+desks) send_window(key-send_desk_key);
-    else if (key==cycle_key) cycle();
+    else if (key==cycle_key) { cycle(); dirty=true; }
     else if (key==cycle_end) {
         if (overlay==Overview) launch(recent[selection]);
     } else if (key==overview_key) { if (opened) toggle(Overview); }
@@ -759,6 +851,8 @@ void handle(Input e) {
         else launch(Kernel);
     } else if (!overlay && visible && key!=snap_left && key!=snap_right &&
                workspace_key(stack[visible-1],key)) {
+        // Forwarded PTY keys change pixels only when the guest replies.
+        if (!remote_console(stack[visible-1])) invalidate(stack[visible-1]);
         return;
     } else if (key==27) {
         if (overlay) toggle(overlay);
@@ -789,7 +883,7 @@ void handle(Input e) {
             overlay=length?Search:Drawer;
         }
     } else if (key==snap_left || key==snap_right) {
-        if (visible) arrange(windows[stack[visible-1]],key==snap_left?-1:1);
+        if (visible) { arrange(windows[stack[visible-1]],key==snap_left?-1:1); dirty=true; }
     } else if (key=='\t') {
         bool back=visible && stack[visible-1]==Travel;
         if (back) native_shell();
@@ -800,6 +894,9 @@ void handle(Input e) {
         auto app=stack[visible-1];
         if (app==Terminal && !workspace_key(app,key)) terminal_input(key);
         else if (app<Terminal) utility_key(app,key);
+        if (app==Notes || app==Calculator || app==Calendar || app==Terminal) {
+            invalidate(app);
+        }
     }
 }
 
@@ -819,7 +916,10 @@ void sample() {
                String{}.add("Fault at 0x").hex(next.fault_address).add("   /   ").num(next.restart_us).add(" us").data,Drivers);
     }
     if (next.messages!=stats.messages) traffic=now;
-    dirty|=stats.epoch/60!=next.epoch/60;
+    if (stats.epoch/60!=next.epoch/60 || (show_seconds && stats.epoch!=next.epoch)) {
+        if (overlay) dirty=true;
+        else bar_refresh=true;
+    }
     if (widgets && next.epoch!=stats.epoch && !dragging && !drawing) {
         auto r=widget_area();
         bool covered=overlay || toast.until || fading();
@@ -832,7 +932,7 @@ void sample() {
     }
     stats=next;
     auto date=date_from_epoch(stats.epoch);
-    recache|=today.day!=date.day;
+    if (today.day!=date.day) recache=dirty=true;
     today=date;
     static unsigned last_save;
     auto saves=__atomic_load_n(&sys::bus().saves,__ATOMIC_ACQUIRE);
@@ -847,8 +947,41 @@ void sample() {
     for (int i=0;i<visible;++i) {
         App app=stack[i];
         if (!dragging && !drawing && (app==Kernel || app==Processes || app==IPC ||
-            app==Clock || (app==Travel && changed) || app==Drivers)) dirty=true;
+            app==Clock || (app==Travel && changed) || app==Drivers)) invalidate(app);
     }
+}
+// A partial update is safe only when nothing obscures the focused window.
+// An update to a covered window needs the normal stack composition.
+bool repaint_content() {
+    unsigned pending=updates;
+    updates=0;
+    if (!pending || dirty || dragging) return false;
+    for (int i=0;i<visible;++i) {
+        auto app=stack[i];
+        if (!(pending&(1u<<app))) continue;
+        if (i!=visible-1 || overlay || toast.until || tip_slot>=0 || !dock_cached || drawing) {
+            dirty=true;
+            return false;
+        }
+        auto frame=windows[app].frame;
+        auto r=inside(frame);
+        if (!paint_console_rows(app,r)) {
+            // Preserve the rounded bottom corners of the window.
+            auto bg=app==Terminal?dark:paper;
+            flat({r.x,r.y,r.w,r.h-15},bg);
+            flat({r.x+15,r.bottom()-15,r.w-30,15},bg);
+            tracking=true;
+            control_count=0;
+            if (app<Terminal) utility(app,r,false);
+            else system_app(app,r,false);
+            tracking=false;
+            remember_layer(r);
+            damage(r);
+        }
+        snapshot(app,frame);
+        return true;
+    }
+    return false;
 }
 Word clock_cycles() {
     uint32_t a, b;
@@ -937,6 +1070,8 @@ void profile_frames() {
 }
 }
 
+void invalidate(App app) { updates|=1u<<app; }
+
 void launch(App app) {
     if (app>=Apps) return;
     auto& w=windows[app];
@@ -1002,14 +1137,34 @@ void desktop() {
         Input event;
         bool motion=false;
         while (sys::bus().events.pop(event)) {
+            // Finish the previous transition before processing a new action.
+            // A release with no motion should leave a fresh fade intact.
+            if (fading() && (event.key || event.dx || event.dy)) {
+                cancel_fade();
+                damage(screen());
+                motion=true;
+            }
             handle(event);
             motion|=!event.key;
         }
         if (__atomic_exchange_n(&sys::bus().benchmark,0,__ATOMIC_ACQ_REL)) profile_frames();
         if (toast.until && now>=toast.until) { toast.until=0; dirty=true; }
         update_dock();
-        if (!effects || dragging || drawing) cancel_fade();
+        if (fading() && (!effects || dragging || drawing)) {
+            cancel_fade();
+            damage(screen());
+            motion=true;
+        }
         if (dock_refresh && (!dock_cached || overlay || dragging)) dirty=true;
+        motion|=repaint_content();
+        if (bar_refresh && !dirty) {
+            menubar();
+            damage({0,0,width,bar});
+            motion=true;
+        }
+        bar_refresh=false;
+        if (shortcut_changes && !dirty) repaint_shortcuts();
+        shortcut_changes=0;
         if (dirty) { draw(); motion=true; }
         else {
             if (dock_refresh) { repaint_dock(); motion=true; }

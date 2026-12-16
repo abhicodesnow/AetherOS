@@ -55,6 +55,9 @@ def colour(name):
 GLYPHS = str.maketrans("│─└┘├┤┌┐┬┴┼━┃", "|-+++++++++-|")
 
 
+FRAME_INTERVAL = 1 / 60
+
+
 class Terminal:
     def __init__(self, tag, args, width, height):
         self.tag = tag
@@ -85,7 +88,7 @@ class Terminal:
             write_all(self.fd, KEYS[n] if n in KEYS else bytes([n]))
 
     def paint(self):
-        if not self.pending or time.monotonic() - self.last < .025:
+        if not self.pending or time.monotonic() - self.last < FRAME_INTERVAL:
             return
         s = self.screen
         buf = bytearray([s.columns, s.lines, min(s.cursor.x, s.columns-1), s.cursor.y, s.cursor.hidden])
@@ -136,7 +139,11 @@ def main():
     pending = b""
     emit("R")
     while True:
-        ready, _, _ = select.select([port, *[t.fd for t in terminals.values()]], [], [], .05)
+        # Sleep until input or the first pending paint, including a trailing
+        # keystroke with no further PTY traffic to wake this loop.
+        deadline = min((t.last + FRAME_INTERVAL for t in terminals.values() if t.pending), default=None)
+        timeout = None if deadline is None else max(0, deadline - time.monotonic())
+        ready, _, _ = select.select([port, *[t.fd for t in terminals.values()]], [], [], timeout)
         if port in ready:
             block = os.read(port, 8192)
             if not block:

@@ -4,6 +4,7 @@
 
 - Built an x86-64 capability microkernel in freestanding C++20 and NASM with per-CPU preemptive scheduling and Ring 3 IPC averaging 1.15 µs per 64-byte round trip over one million iterations on QEMU/KVM.
 - Implemented copy-on-write checkpoints with a median latency of 34.58 µs for a 4 MiB working set on KVM. Verified crash recovery by restoring a WebAssembly counter and comparing the resulting application pixels.
+- Reduced median dock rendering time from 7.24 ms to 0.60 ms and full redraw time from 30.52 ms to 15.80 ms on QEMU/TCG by caching desktop layers and limiting redraws to changed regions. [Measurement details](benchmarks/README.md#desktop-rendering-and-input)
 - Isolated VirtIO block, VirtIO serial and PS/2 services in separate address spaces. Automated fault injection, restart and functional checks in headless QEMU using GitHub Actions.
 
 The [benchmark notebook](benchmarks/README.md) ties the numbers to a specific revision and host. The [two-minute recording](media/aetheros.mp4) shows the demo without requiring a compiler.

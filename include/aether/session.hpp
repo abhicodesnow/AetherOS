@@ -28,11 +28,12 @@ struct NoteMailbox {
     char bytes[2048];
 };
 // Fixed-size disk record. A versioned signature protects unrelated files.
+constexpr unsigned wallpaper_count=6;
 struct Appearance {
     uint32_t signature;
     uint8_t wallpaper, accent, flags, reserved;
     bool valid() const {
-        return signature==0x31495541 && wallpaper<3 && accent<6 && flags<16 && !reserved;
+        return signature==0x31495541 && wallpaper<wallpaper_count && accent<6 && !reserved;
     }
 };
 static_assert(sizeof(Appearance)==8);

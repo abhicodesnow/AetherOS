@@ -223,7 +223,7 @@ void read_output() {
     while (sys::bus().output.pop(line)) {
         line.data[sizeof(line.data)-1]=0;
         lines[written++%64]=line;
-        dirty=true;
+        invalidate(Terminal);
     }
 }
 void system_app(App app,Rect r,bool click) {

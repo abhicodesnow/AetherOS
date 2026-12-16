@@ -10,7 +10,19 @@ Open the [workspace guide](workspace.md) for Files, GNU Bash, package installati
 
 Click the clock to open Clock, the week strip to open Calendar, or either meter to open Kernel. The CPU ring averages recent scheduler samples across cores. The RAM ring shows the proportion of physical frames in use.
 
-Click the sliders in the menu bar or right-click empty wallpaper for **Appearance**. Choose a background and toggle dark mode, widgets, shortcuts and motion independently. Open **Settings** for accent colors. On a writable guest disk, these choices are saved to `/disk/DESKTOP.CFG`. Booting the ISO alone keeps changes in memory.
+Click the sliders in the menu bar or right-click empty wallpaper for **Appearance**. This panel has three quick wallpaper choices and switches for dark mode, widgets, shortcuts and motion. Open **Settings** for the full gallery and preferences.
+
+- **Appearance** offers Summit, Orbit, Dusk, Dunes, Aurora and Silk, plus six accent colors. The thumbnails use the same renderer as the desktop.
+- **Desktop** controls dark mode, shortcuts, widgets and previews of open windows in the dock.
+- **Preferences** controls reduced motion, a double-size pointer, 12-hour time and seconds in the menu bar. The Clock app and widget follow the local time format. The stopwatch always shows elapsed time.
+
+**Restore defaults** resets the controls on the current tab. On a writable guest disk the settings persist in `/disk/DESKTOP.CFG`. Existing preferences load with the original pointer size and 24-hour clock. Booting the ISO alone keeps changes in memory.
+
+![Settings showing the six wallpapers and accent colors](media/wallpapers.png)
+
+### Improving responsiveness
+
+The graphical launcher selects KVM when it has access to `/dev/kvm`. Under software emulation, enable **Settings → Preferences → Reduce motion** to skip fades and animated dock movement. For lower background activity, turn off **Desktop → Widgets** and **Dock previews**. The standalone desktop can also run without the companion VM using `python3 tools/qemu.py --desktop --no-workspace`. This disables Bash, Files and Browser.
 
 ![Dark mode with the Appearance panel open](media/appearance.png)
 
@@ -50,7 +62,7 @@ Click the overlapping rectangles in the menu bar to see all open windows. The th
 - **Calculator** supports arithmetic, decimals, sign changes and percentages. Enter evaluates the expression. C clears the display.
 - **Sketch** offers nine colors including white for erasing. Click the brush size to cycle through Fine, Medium and Bold. Undo reverses the last stroke or Clear.
 - **Clock** uses the guest's local boot time and elapsed timer ticks. Its stopwatch continues while minimized. **Calendar** opens from the date in the menu bar. Use the arrows to browse months or click Today to return.
-- **Settings** offers Summit, Orbit and Dusk backgrounds, six accents and a switch for desktop shortcuts. Drawings and window positions last for the session. Closing an app releases its window and leaves its in-memory contents available until reboot.
+- **Settings** groups the wallpaper gallery, desktop controls and preferences into three tabs. Drawings and window positions last for the session. Closing an app releases its window and leaves its in-memory contents available until reboot.
 
 ## System apps
 
@@ -99,6 +111,6 @@ The host bridge accepts bounded, framed messages from the VirtIO console. Its ou
 
 The runtime publishes double-buffered 320 by 160 pixel surfaces through shared frames. Its capability allows writing, while the compositor receives a read-only grant and checks the producer sequence when sampling a frame. The WASM module owns the counter and the native C++ runtime paints the fractal from its exported value. A rewind restores WASM linear memory and calls the getter again. The module also demonstrates a capability-gated console import.
 
-The Ring 3 compositor renders into RAM. It caches the wallpaper, shortcuts and icon rasters. The widgets sample a blurred backdrop. Moving the cursor, dragging a window, drawing a stroke and hovering over the dock each have a dedicated partial repaint path. Changes to the window stack trigger a full composition pass. The CPU graph samples scheduler ticks in user mode. The memory grid samples 128 groups of 64 physical frames, with violet marking shared groups. IPC counters reflect successful rendezvous on the disk and filesystem endpoints.
+The Ring 3 compositor renders into RAM. It caches wallpaper thumbnails, the desktop background, widget artwork, dock shelves and icon rasters. For an unobstructed terminal it repaints changed rows and the two cursor positions. The [frame measurements](benchmarks/README.md#desktop-rendering-and-input) cover the native compositor. The widgets sample a blurred backdrop. Moving the cursor, dragging a window, drawing a stroke and hovering over the dock each have a dedicated partial repaint path. Changes to the window stack trigger a full composition pass. The CPU graph samples scheduler ticks in user mode. The memory grid samples 128 groups of 64 physical frames, with violet marking shared groups. IPC counters reflect successful rendezvous on the disk and filesystem endpoints.
 
 The atlas builder uses [stb_truetype](https://github.com/nothings/stb) on the host to rasterize trusted project fonts. Space Grotesk and JetBrains Mono are bundled under their respective SIL Open Font Licenses in the assets directory.

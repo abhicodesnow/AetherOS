@@ -61,6 +61,21 @@ Each boot ran `ps` followed by `bench frames`. The compositor injects 120 pointe
 
 Run `make bench` to produce `build/motion.csv` with the same interaction probes in the standard benchmark guest, which runs a disk recovery first. The existing `frames.csv` measures the separate cursor-only and full redraw passes.
 
+## Desktop rendering and input
+
+The [per-boot timings](desktop-rendering.csv) compare revision `0c7d20a` with the compositor update that introduced the six-wallpaper gallery. The comparison uses one baseline boot and three updated boots on an Intel Core i5-12450H with QEMU 10.2.1, TCG, two vCPUs, 256 MiB RAM and a 1280 × 800 framebuffer. The updated columns report the median of the three per-boot percentiles.
+
+| Interaction | Baseline p50 | Updated p50 | Baseline p95 | Updated p95 |
+| --- | ---: | ---: | ---: | ---: |
+| Drag Terminal | 6.96 ms | 5.21 ms | 7.45 ms | 5.55 ms |
+| Cross the dock | 7.24 ms | 0.60 ms | 8.05 ms | 1.35 ms |
+| Full redraw | 30.52 ms | 15.80 ms | 32.45 ms | 15.99 ms |
+| Cursor only | 14.15 µs | 14.13 µs | 14.58 µs | 14.86 µs |
+
+Run `ps`, wait for Terminal to settle, then run `bench frames` in AetherShell. Each workload records 120 samples. The headless tests used private pipes for QEMU control and the intent channel. These measurements include guest rendering and framebuffer writes. They exclude display synchronization, GTK, the Linux companion and end-to-end input latency. The separate paced cursor test completed 120 frames in about 2.01 seconds on each boot.
+
+The compositor reuses translucent shelves, repaints individual dock icons, restores exposed strips during window drags and reuses widget artwork between clock samples. Bash and Nano forward changed rows for partial repaints. The guest terminal schedules pending output against a 60 Hz deadline.
+
 ## Boot and recovery
 
 The host starts its timer before launching the Python QEMU runner. Cold boot includes creating disposable state, firmware, Limine, kernel setup, service startup and the completed desktop transition. The first kernel and shell markers show how much time elapsed before each stage. The host polls serial output at 5 ms intervals. Each firmware figure is a single launch.

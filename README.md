@@ -38,7 +38,7 @@ Click a shortcut or open **Apps** for all fourteen apps. The compass opens the s
 
 Switch desks with **01**, **02** and **03** at the top, or press **Super + 1**, **2** or **3**. Hold Shift as well to move the active window with you. **Super + Space** searches apps and shell commands. **Super + Tab** shows previews of your open windows, including minimized apps.
 
-Click the clock, calendar strip or CPU and RAM meters on the right to open the related app. Save a WebAssembly checkpoint with **+** on the Time Travel widget. Use the sliders in the menu bar to change the wallpaper, enable dark mode or hide the widgets. Your choices are saved on the guest disk.
+Click the clock, calendar strip or CPU and RAM meters on the right to open the related app. Save a WebAssembly checkpoint with **+** on the Time Travel widget. Use the sliders in the menu bar to change the wallpaper, enable dark mode or hide the widgets. Open [Settings](docs/desktop.md#make-the-desktop-yours) for six wallpapers, pointer size, dock previews and clock options. On slower machines, enable **Preferences → Reduce motion**. Your choices are saved on the guest disk.
 
 | Everyday apps | System apps |
 | --- | --- |
@@ -106,7 +106,7 @@ For a containerized test run, use `docker run --rm --network none aetheros make 
 gdb build/kernel.elf -ex 'target remote :1234' -ex 'hbreak kernel_main' -ex continue
 ```
 
-Set `AETHER_CPUS` to 1–8 or `OVMF_DIR` to the directory containing the 4 MiB firmware pair. The default accelerator is TCG. On a host exposing `/dev/kvm`, use `AETHER_ACCEL=kvm make bench`.
+Set `AETHER_CPUS` to 1–8 or `OVMF_DIR` to the directory containing the 4 MiB firmware pair. The graphical launcher uses KVM when it can read and write `/dev/kvm`. Otherwise it uses TCG. Set `AETHER_ACCEL=tcg make desktop` to force software emulation for the native guest. Headless tests and benchmarks still default to TCG. Use `AETHER_ACCEL=kvm make bench` for hardware-accelerated measurements.
 
 ## Scope
 

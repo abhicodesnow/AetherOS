@@ -28,7 +28,9 @@ def main():
     parser.add_argument("--test", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as temp:
-        accel = os.getenv("AETHER_ACCEL", "tcg")
+        # Prefer hardware for interactive use. Keep automated timings on TCG.
+        hardware = args.desktop and os.access("/dev/kvm", os.R_OK | os.W_OK)
+        accel = os.getenv("AETHER_ACCEL", "kvm" if hardware else "tcg")
         cmd = ["qemu-system-x86_64", "-machine", "q35" if args.bios else "q35,sata=off", "-m", "256M",
                "-accel", accel, "-cpu", "host" if accel == "kvm" else "max", "-nic", "none",
                "-rtc", "base=localtime", "-smp", os.getenv("AETHER_CPUS", "2"),

@@ -23,22 +23,33 @@ struct Console {
     struct Cell { uint8_t ch, style; } cells[48][160];
     int cols,rows,cx,cy,sent_w,sent_h;
     bool hidden;
+    Word changed;
     void update(const uint8_t* data,unsigned n) {
         if (n<5 || data[0]>160 || !data[0] || !data[1] || data[1]>48) return;
         unsigned stride=data[0]*2+1;
         if ((n-5)%stride) return;
+        if (cy<48) changed|=Word(1)<<cy;
         cols=data[0]; rows=data[1]; cx=data[2]; cy=data[3]; hidden=data[4];
-        for (unsigned i=5;i<n;i+=stride)
-            if (data[i]<rows) __builtin_memcpy(cells[data[i]],data+i+1,stride-1);
+        if (cy<48) changed|=Word(1)<<cy;
+        for (unsigned i=5;i<n;i+=stride) if (data[i]<rows) {
+            changed|=Word(1)<<data[i];
+            __builtin_memcpy(cells[data[i]],data+i+1,stride-1);
+        }
     }
-    void draw(Rect r,bool editor) {
+    void draw(Rect r,bool editor,bool incremental=false) {
         int w=min(160,(r.w-28)/9),h=min(48,(r.h-10)/19);
         if ((w!=sent_w || h!=sent_h) && send(String{}.add(editor?"N ":"T ").num(w).add(' ').num(h).data)) {
             sent_w=w; sent_h=h;
         }
-        flat(r,dark);
+        if (!incremental) flat(r,dark);
         constexpr Color palette[]={0xeaf1fc,0x1d2840,0xff7188,0x70eab9,0xf9cd7e,0x82b4ff,0xcba4ff,0x64ded5,snow};
         for (int j=0;j<min(rows,h);++j) {
+            Rect row{r.x,r.y+4+j*19,r.w,19};
+            if (incremental) {
+                if (!(changed & (Word(1)<<j))) continue;
+                flat(row,dark);
+                damage(row);
+            }
             for (int i=0;i<min(cols,w);++i) {
                 int x=r.x+14+i*9,y=r.y+4+j*19;
                 auto cell=cells[j][i];
@@ -50,7 +61,10 @@ struct Console {
                 }
                 if (!hidden && cx==i && cy==j) flat({x,y+17,9,2},green);
             }
+            // Keep the clean pixels behind dock tips and previews in sync.
+            if (incremental) remember_layer(row);
         }
+        changed=0;
     }
 };
 [[gnu::section(".pixels")]] Console terminal, editor;
@@ -70,7 +84,13 @@ struct Web {
     String message;
     bool typing,started,loaded,failed,selected;
     int front;
-    Word refresh;
+    Word refresh, active_until;
+    void interact() {
+        // A continuous stream of key or wheel events must never postpone a
+        // pending capture. Take a follow-up frame after Chromium settles.
+        if (refresh>now+5) refresh=now+5;
+        active_until=now+36;
+    }
 };
 constinit Web web{};
 
@@ -128,12 +148,14 @@ void receive(char tag,uint8_t* data,unsigned length) {
         case 'T':
             if (!terminal.cols) sys::print("[terminal] PTY connected\n");
             terminal.update(data,length);
-            break;
+            if (bash) invalidate(Terminal);
+            return;
         case 'N':
-            if (!editing) sys::print("[files] editor opened\n");
+            if (!editing) { dirty=true; sys::print("[files] editor opened\n"); }
             editing=true;
             editor.update(data,length);
-            break;
+            invalidate(Files);
+            return;
         case 'Q':
             if (*str=='N') { editing=false; editor={}; sys::print("[files] editor closed\n"); }
             else terminal={};
@@ -155,7 +177,8 @@ void receive(char tag,uint8_t* data,unsigned length) {
             if (!web.loaded) sys::print("[browser] first frame\n");
             web.front=1-web.front;
             web.loaded=true;
-            break;
+            invalidate(Browser);
+            return;
         default: return;
     }
     dirty=true;
@@ -311,7 +334,7 @@ void browser(Rect r,bool click) {
             web.typing=false;
             send(String{}.add("web click ").num((mx-x)*web_w/w).add(' ')
                  .num((my-body_area.y)*web_h/body_area.h).data);
-            web.refresh=now+12;
+            web.interact();
         }
     }
     int bottom=r.bottom()-41;
@@ -321,8 +344,8 @@ void browser(Rect r,bool click) {
         launch(Files);
         request("goto","~/Downloads");
     }
-    if (button({x+w-114,bottom,49,29},"Up",click) && web.started) send("web scroll -355");
-    if (button({x+w-59,bottom,59,29},"Down",click) && web.started) send("web scroll 355");
+    if (button({x+w-114,bottom,49,29},"Up",click) && web.started) { send("web scroll -355"); web.interact(); }
+    if (button({x+w-59,bottom,59,29},"Down",click) && web.started) { send("web scroll 355"); web.interact(); }
 }
 void type(Request& field,unsigned key) {
     if (key==8 && field.used) field.data[--field.used]=0;
@@ -341,8 +364,17 @@ void poll_workspace(App focused) {
         if (packet.size<=sizeof(packet.data)) decoder.feed(packet.data,packet.size,receive);
     if (online && focused==Browser && web.started && now>=web.refresh) {
         send("web view");
-        web.refresh=now+85;
+        web.refresh=now+(now<web.active_until?15:85);
     }
+}
+bool remote_console(App app) {
+    return online && ((app==Terminal && bash) || (app==Files && editing));
+}
+bool paint_console_rows(App app,Rect r) {
+    if (!remote_console(app)) return false;
+    if (app==Terminal) terminal.draw({r.x+2,r.y+49,r.w-4,r.h-57},false,true);
+    else editor.draw({r.x+3,r.y+3,r.w-6,r.h-8},true,true);
+    return true;
 }
 bool workspace_attached() { return attached; }
 void select_bash() { bash=shell_chosen=true; }
@@ -371,7 +403,7 @@ bool workspace_key(App app,unsigned key) {
     if (key==wheel_up || key==wheel_down) {
         if (app==Browser && online && web.started) {
             send(key==wheel_up?"web scroll -140":"web scroll 140");
-            web.refresh=now+10;
+            web.interact();
             return true;
         }
         if (app!=Files && !(app==Terminal && bash)) return false;
@@ -415,7 +447,7 @@ bool workspace_key(App app,unsigned key) {
     } else if (key==ctrl_key('r') && web.started) send("web reload");
     else if (web.started && online) {
         send(String{}.add("web key ").num(key>control?key-control:key).data);
-        web.refresh=now+12;
+        web.interact();
     } else return false;
     return true;
 }

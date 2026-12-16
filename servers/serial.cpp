@@ -30,6 +30,7 @@ void serial_server() {
     unsigned pos = 0;
     bool waiting = false, overflow = false;
     bool held = false;
+    unsigned burst=0;
     for (;;) {
         Completion done{};
         if (tx.poll(done)) waiting = false;
@@ -88,7 +89,14 @@ void serial_server() {
         if (held && sys::bus().incoming.push(packet)) {
             held=false;
             rx.submit(0);
+            // Drain consecutive chunks of a browser frame without a 10 ms
+            // sleep per descriptor. Back off when the ring fills or goes idle.
+            if (packet.size==sizeof(packet.data) && ++burst<16) {
+                sys::call(Call::yield);
+                continue;
+            }
         }
+        burst=0;
         sys::sleep();
     }
 }
