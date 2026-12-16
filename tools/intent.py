@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 import socket
 import time
+import threading
 from http.client import HTTPConnection, HTTPException
 
 ACTIONS = ("ps", "memory", "run", "snapshot", "rewind", "increment", "status")
@@ -56,7 +57,7 @@ def translate(text, model=None):
     return "reject"
 
 
-def serve(path, model=None):
+def serve(path, model=None, workspace=None):
     with socket.socket(socket.AF_UNIX) as client:
         for _ in range(200):
             try:
@@ -66,15 +67,26 @@ def serve(path, model=None):
                 time.sleep(0.05)
         else:
             raise TimeoutError("No QEMU intent socket")
+        lock = threading.Lock()
+
+        def send(data):
+            with lock:
+                client.sendall(data)
+
+        if workspace:
+            threading.Thread(target=workspace.relay, args=(send,), daemon=True).start()
         with client.makefile("rb") as stream:
             # OVMF also writes boot diagnostics to virtconsole. Only process
             # explicitly framed guest messages, and echo their request IDs.
-            while line := stream.readline(256):
+            while line := stream.readline(1024):
+                if workspace and line.startswith(b"AW ") and line.endswith(b"\n"):
+                    workspace.request(line[3:], send)
+                    continue
                 request = re.fullmatch(rb"AE1 ([0-9a-f]{8}) ([ -~]{1,127})\n", line)
                 if not request:
                     continue
                 action = translate(request[2].decode("ascii"), model)
-                client.sendall(request[1] + b" " + action.encode("ascii") + b"\n")
+                send(request[1] + b" " + action.encode("ascii") + b"\n")
 
 
 if __name__ == "__main__":

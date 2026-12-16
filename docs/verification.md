@@ -27,7 +27,11 @@ The recovery tests check a 100 ms upper bound for reloading each tested task and
 
 - Tasks are pinned. Synchronous endpoints pair tasks on one CPU. Shared memory carries frames between cores. Task slots and capability spaces are bounded.
 - The scheduler uses static task slots. The slab allocator is available to the kernel and exercised by its own stress test.
-- The twelve application interfaces share the compositor process. Notes and appearance preferences persist across boots with a writable disk. The compositor samples kernel counters through the metrics syscall. Font coverage is rasterized at build time for the bundled fonts. The Julia set is rendered by the native runtime, using a counter stored in the interpreted module’s linear memory.
+- The fourteen application interfaces share the compositor process. Notes and appearance preferences persist across boots with a writable disk. The compositor samples kernel counters through the metrics syscall. Font coverage is rasterized at build time for the bundled fonts. The Julia set is rendered by the native runtime, using a counter stored in the interpreted module’s linear memory.
 - Shared session services trust each other. Checkpoint recovery covers private pages and registers. Opening a checkpoint does not reverse shared-memory effects, restore revoked permissions or roll back disk writes.
 - The optional local model receives explicit intent requests only. The default tests use offline phrases and a simulated HTTP response. The optional [live model test](../tests/model.py) also passed using local Llama 3.1. No model weights are included.
 - The [service profiles](services.md) describe the supported FAT32 layout and WASM instruction subset. Physical hardware, arbitrary WASI binaries and general-purpose disk volumes are outside the verified configuration.
+
+## Linux workspace
+
+The [workspace guide](workspace.md) covers the separate Linux VM used by Bash, Files and Browser. The native ISO and offline tests remain independent of Linux. The optional [workspace test](../tests/workspace_session.py) installs packages, edits a file with Nano, exercises a Bash pipeline, checks the edited file and browser download after shutdown and compares rendered pixels before and after a JavaScript click.

@@ -72,6 +72,7 @@ add_executable(user.elf
     servers/compositor/art.asm
     servers/compositor/widgets.cpp
     servers/compositor/apps.cpp
+    servers/compositor/workspace.cpp
     servers/compositor/system_apps.cpp
     servers/compositor/desktop.cpp
     servers/compositor/gfx.cpp

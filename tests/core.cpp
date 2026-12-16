@@ -1,5 +1,7 @@
 #include "cap/space.hpp"
 #include <aether/ring.hpp>
+#include <aether/workspace.hpp>
+#include <string.h>
 #include <assert.h>
 #include <stdio.h>
 
@@ -34,5 +36,23 @@ int main() {
     uint64_t value;
     for (unsigned i = 0; i < 4; ++i) assert(queue.pop(value) && value == i);
     assert(!queue.pop(value));
+    workspace::Decoder<5> decoder{};
+    int count=0;
+    auto receive=[&](char tag, const uint8_t* data, unsigned n) {
+        assert(tag=='T' && n==5 && !memcmp(data,"hello",5));
+        ++count;
+    };
+    const char packets[]="boot\nWT@@==\nWTYWJjZGVm\nWTaGVsbG8=\n";
+    for (char c : packets) decoder.feed(&c,1,receive);
+    assert(count==1);
+    uint8_t decoded[12]{};
+    const uint8_t compressed[]={0x21, 'a','b',2,0,0x50,'0','1','2','3','4'};
+    assert(workspace::unpack(compressed,sizeof(compressed),decoded,sizeof(decoded)));
+    assert(!memcmp(decoded,"abababa01234",12));
+    const uint8_t invalid[]={0x01,1,0};
+    assert(!workspace::unpack(invalid,sizeof(invalid),decoded,sizeof(decoded)));
+    assert(!workspace::unpack(compressed,sizeof(compressed)-1,decoded,sizeof(decoded)));
+    assert(!workspace::unpack(compressed,sizeof(compressed),decoded,6));
+    puts("PASS workspace framing and bounded frame decompression");
     puts("PASS generation, attenuation, revocation, exhaustion and ring wraparound");
 }

@@ -24,13 +24,14 @@ inline void set_theme(bool dark_mode) {
 }
 
 enum App { Notes, Calculator, Sketch, Clock, Calendar, Settings,
-           Terminal, Kernel, Processes, IPC, Travel, Drivers, Apps, Brand };
+           Terminal, Kernel, Processes, IPC, Travel, Drivers, Files, Browser, Apps, Brand };
 struct Entry { const char* name; int w, h; };
 inline constexpr Entry catalog[] = {
     {"Notes",570,462}, {"Calculator",336,466}, {"Sketch",680,484},
     {"Clock",428,332}, {"Calendar",420,434}, {"Settings",526,440},
     {"Terminal",710,432}, {"Kernel",600,462}, {"Processes",568,436},
-    {"IPC Flow",532,370}, {"Time Travel",646,478}, {"Drivers",550,410}
+    {"IPC Flow",532,370}, {"Time Travel",646,478}, {"Drivers",550,410},
+    {"Files",820,550}, {"Browser",900,600}
 };
 static_assert(sizeof(catalog)/sizeof(Entry) == Apps);
 
@@ -99,4 +100,12 @@ void service_notes();
 void system_app(App app, Rect r, bool click);
 void terminal_input(unsigned key);
 void read_output();
+void poll_workspace(App focused);
+bool workspace_key(App app,unsigned key);
+void workspace_app(App app, Rect r, bool click);
+bool shell_tabs(Rect r, bool click);
+void native_shell();
+void select_bash();
+void refresh_workspace(App app);
+bool workspace_attached();
 }

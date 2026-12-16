@@ -15,7 +15,7 @@ bool exists(Role role) {
 }
 void terminal(Rect r) {
     auto x=r.x+22,end=r.right()-22;
-    label(x,r.y+32,"AetherShell",title,snow);
+    if (!workspace_attached()) label(x,r.y+32,"AetherShell",title,snow);
     right(end,r.y+32,"Type help for commands",small,muted);
     flat({x,r.y+49,end-x,1},snow,32);
     int n=min((r.h-118)/22,written);
@@ -228,7 +228,8 @@ void read_output() {
 }
 void system_app(App app,Rect r,bool click) {
     switch(app) {
-        case Terminal: terminal(r); break;
+        case Terminal: if (!shell_tabs(r,click)) terminal(r); break;
+        case Files: case Browser: workspace_app(app,r,click); break;
         case Kernel: monitor(r,click); break;
         case Processes: processes(r,click); break;
         case IPC: ipc(r,click); break;

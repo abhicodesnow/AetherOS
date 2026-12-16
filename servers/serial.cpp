@@ -4,11 +4,12 @@
 namespace {
 using namespace virtio;
 Queue rx, tx;
-constexpr unsigned receive = 0x8000, transmit = 0x9000;
+constexpr unsigned receive = 0x8000, transmit = 0xc000;
+WorkspacePacket packet;
 
 bool attach(Word dma) {
     if (!dma || !rx.init(dma, 0, 0) || !tx.init(dma, 1, 0x4000)) return false;
-    rx.descriptors[0] = {dma + receive, 512, 2, 0};
+    rx.descriptors[0] = {dma + receive, sizeof(packet.data), 2, 0};
     return out(18, 1, 7) && rx.submit(0);
 }
 }
@@ -28,6 +29,7 @@ void serial_server() {
     uint32_t pending = 0;
     unsigned pos = 0;
     bool waiting = false, overflow = false;
+    bool held = false;
     for (;;) {
         Completion done{};
         if (tx.poll(done)) waiting = false;
@@ -45,9 +47,25 @@ void serial_server() {
             output_bytes[n++] = '\n';
             tx.descriptors[0] = {dma + transmit, n, 0, 0};
             waiting = tx.submit(0);
+        } else if (!waiting) {
+            WorkspaceCommand item;
+            if (sys::bus().requests.pop(item)) {
+                __builtin_memcpy(output_bytes, "\nAW ", 4);
+                unsigned n=4;
+                for (char c : item.text) {
+                    if (!c || c<' ' || c>'~') break;
+                    output_bytes[n++]=c;
+                }
+                output_bytes[n++]='\n';
+                tx.descriptors[0]={dma+transmit,n,0,0};
+                waiting=tx.submit(0);
+            }
         }
-        if (rx.poll(done)) {
-            if (done.id || done.bytes > 512) sys::exit();
+        if (!held && rx.poll(done)) {
+            if (done.id || done.bytes > sizeof(packet.data)) sys::exit();
+            packet.size=done.bytes;
+            __builtin_memcpy(packet.data,input_bytes,done.bytes);
+            held=true;
             for (unsigned i = 0; i < done.bytes; ++i) {
                 auto c = input_bytes[i];
                 if (c == '\n') {
@@ -64,8 +82,13 @@ void serial_server() {
                     line.data[pos++] = c;
                 } else overflow = true;
             }
+        }
+        // Keep the descriptor until the compositor has room. A dropped
+        // fragment would corrupt the rest of a browser frame.
+        if (held && sys::bus().incoming.push(packet)) {
+            held=false;
             rx.submit(0);
         }
-        sys::sleep(2);
+        sys::sleep();
     }
 }

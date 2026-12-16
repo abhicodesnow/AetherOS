@@ -154,9 +154,9 @@ struct Raster {
     int size;
     Color pixels[64*64];
 };
-[[gnu::section(".pixels")]] static Raster rasters[14][5];
+[[gnu::section(".pixels")]] static Raster rasters[16][5];
 void icon(int index, int x, int y, int size) {
-    if (unsigned(index) >= 14 || size<=0 || size>80) return;
+    if (unsigned(index) >= 16 || size<=0 || size>80) return;
     int slot=size==50?0:size<=32?1:size==58?2:size==60?3:4;
     auto& cache=rasters[index][slot];
     if (cache.size==size) {

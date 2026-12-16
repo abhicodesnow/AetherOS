@@ -4,6 +4,8 @@ Run `make desktop` to open the graphical console in QEMU with GTK. The guest req
 
 ![AetherOS home screen with three desks, a grouped dock and a live Time Travel widget](media/desktop.png)
 
+Open the [workspace guide](workspace.md) for Files, GNU Bash, package installation and Chromium. The launcher starts Linux alongside the native desktop on graphical boots.
+
 ## Make the desktop yours
 
 Click the clock to open Clock, the week strip to open Calendar, or either meter to open Kernel. The CPU ring averages recent scheduler samples across cores. The RAM ring shows the proportion of physical frames in use.
@@ -38,8 +40,8 @@ Click the overlapping rectangles in the menu bar to see all open windows. The th
 | Super + Left or Right | Snap the active window to that side. Repeat to restore |
 | Escape | Dismiss the launcher or minimize the active window |
 | F12 | Show or hide Kernel |
-| Tab | Switch between Time Travel and Terminal |
-| Up in Terminal | Recall the last line |
+| Tab | Switch between Time Travel and AetherShell. Bash, Nano and Browser handle Tab themselves |
+| Up in AetherShell | Recall the last line |
 | Typing on an empty desktop | Open Terminal and start a command |
 
 ## Everyday apps
@@ -67,6 +69,8 @@ The WebAssembly demo draws a Julia set. Click **Snapshot** to save it, then **In
 The timeline lists up to four checkpoints from oldest to newest. A fifth save replaces the oldest. Click a timestamp to restore that state. Restoring removes the selected checkpoint and all newer ones. Only the demo rewinds. Your notes, disk writes and terminal history stay intact.
 
 ## AetherShell
+
+Select **AetherShell** in Terminal to use these native commands.
 
 | Command | Effect |
 | --- | --- |

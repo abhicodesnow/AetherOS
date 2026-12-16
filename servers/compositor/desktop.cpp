@@ -61,14 +61,15 @@ void snapshot(App app, Rect frame) {
     capture(frame,dst.pixels,dst.w,dst.h);
 }
 
+int overview_step() { return min(162,(height-80)/((opened+3)/4)); }
 Rect overview_area() {
-    int w=min(4,opened)*213+30, h=((opened+3)/4)*162+72;
+    int w=min(4,opened)*213+30, h=((opened+3)/4)*overview_step()+72;
     return {(width-w)/2,(height-h)/2,w,h};
 }
 Rect overview_tile(int i) {
     auto b=overview_area();
     int n=min(4,opened-i/4*4);
-    return {b.x+(b.w-n*213)/2+i%4*213+4,b.y+54+i/4*162,205,154};
+    return {b.x+(b.w-n*213)/2+i%4*213+4,b.y+54+i/4*overview_step(),205,overview_step()-8};
 }
 void cycle() {
     if (!opened) return;
@@ -95,7 +96,7 @@ Rect shortcut(int i) {
     int spacing=min(104,(height-140)/6);
     return {14+(i/6)*104,bar+15+(i%6)*spacing,96,spacing-4};
 }
-constexpr App dock_items[]={Apps,Notes,Sketch,Calculator,Clock,Calendar,Terminal,Kernel,Travel,Settings};
+constexpr App dock_items[]={Apps,Notes,Sketch,Calculator,Clock,Calendar,Files,Browser,Terminal,Kernel,Travel,Settings};
 constexpr App extras[]={Processes,IPC,Drivers};
 constexpr int pins=sizeof(dock_items)/sizeof(App);
 int pin_count() {
@@ -114,7 +115,7 @@ Rect dock() {
 }
 Rect slot(int i) {
     auto r=dock();
-    return {r.x+10+i*59+(i>0?9:0)+(i>=6?9:0),r.y+4,59,r.h-8};
+    return {r.x+10+i*59+(i>0?9:0)+(i>=8?9:0),r.y+4,59,r.h-8};
 }
 Rect message_rect() { return {width-352,bar+12,338,72}; }
 Rect menu_rect() {
@@ -124,7 +125,7 @@ Rect menu_rect() {
 Rect choice(int i) {
     auto r=menu_rect();
     if (overlay==Search) return {r.x+18,r.y+74+i*40,592,39};
-    return {r.x+26+(i%4)*145,r.y+83+(i/4)*111,141,103};
+    return {r.x+26+(i%4)*145,r.y+74+(i/4)*88,141,86};
 }
 // Rank complete names first, followed by prefixes and subsequences.
 // Otherwise "ps" picks Processes ahead of the shell command.
@@ -149,7 +150,9 @@ int result(int index) {
     for (int rank=0;rank<=2;++rank) {
         for (int i=0;i<Apps+command_count;++i) {
             const char* name=i<Apps ? catalog[i].name : commands[i-Apps];
-            if (match_rank(name)==rank && !index--) return i;
+            int score=match_rank(name);
+            if (i==Terminal && workspace_attached() && match_rank("bash")==0) score=0;
+            if (score==rank && !index--) return i;
         }
     }
     return -1;
@@ -238,8 +241,12 @@ void arrange(Window& w, int side=0) {
 void choose(int index) {
     auto i=result(index);
     overlay=None;
-    if (i>=0 && i<Apps) launch(App(i));
+    if (i>=0 && i<Apps) {
+        if (i==Terminal && match_rank("bash")==0) select_bash();
+        launch(App(i));
+    }
     else if (i>=Apps || length) {
+        native_shell();
         launch(Terminal);
         if (i>=Apps) submit(commands[i-Apps]);
         else submit(text::Buffer<128>{}.add("intent ").add(query.data).data);
@@ -267,16 +274,16 @@ void overview() {
         bool active=i==selection;
         box(r,14,active?accent:hover==500+i?well:tile,255,edge,active?0:220);
         int cx=r.x+r.w/2;
-        if (view.w) bitmap({cx-view.w/2,r.y+63-view.h/2,view.w,view.h},
+        if (view.w) bitmap({cx-view.w/2,r.y+(r.h-28-view.h)/2,view.w,view.h},
                             view.pixels,view.w,view.h);
         else app_icon(app,cx-26,r.y+36,52);
         auto title=catalog[app].name;
-        app_icon(app,r.x+12,r.y+122,22);
-        label(r.x+40,r.y+139,title,small,active?snow:ink);
+        app_icon(app,r.x+12,r.bottom()-32,22);
+        label(r.x+40,r.bottom()-15,title,small,active?snow:ink);
         int owner=windows[app].owner;
         Color badge=active?snow:owner==current?highlight():dim;
-        box({r.right()-42,r.y+123,30,21},6,badge,30);
-        center(r.right()-27,r.y+138,String{}.num(owner+1,2).data,mono_s,badge);
+        box({r.right()-42,r.bottom()-31,30,21},6,badge,30);
+        center(r.right()-27,r.bottom()-16,String{}.num(owner+1,2).data,mono_s,badge);
     }
 }
 void draw_shortcut(int i) {
@@ -384,8 +391,8 @@ void draw_dock() {
     auto r=dock();
     // Three separate shelves keep launch, everyday apps and system tools legible.
     for (int group=0;group<3;++group) {
-        int start=group==0?0:group==1?1:6;
-        int end=group==0?0:group==1?5:pin_count()-1;
+        int start=group==0?0:group==1?1:8;
+        int end=group==0?0:group==1?7:pin_count()-1;
         auto left=slot(start), right=slot(end);
         Rect shelf{left.x-1,r.y,right.right()-left.x+2,r.h};
         box({shelf.x,shelf.y+4,shelf.w,shelf.h},16,0x051021,80);
@@ -482,8 +489,8 @@ void drawer() {
         if (over) box(b,13,highlight(),40);
         auto name=id<Apps?catalog[id].name:commands[id-Apps];
         if (overlay==Drawer) {
-            app_icon(id,b.x+b.w/2-30,b.y+7,60);
-            center(b.x+b.w/2,b.y+89,name,body,ink);
+            app_icon(id,b.x+b.w/2-30,b.y+3,60);
+            center(b.x+b.w/2,b.y+80,name,body,ink);
         } else {
             app_icon(id<Apps?id:Terminal,b.x+12,b.y+6,28);
             label(b.x+54,b.y+25,name,body,ink);
@@ -682,7 +689,7 @@ void pointer(Input e) {
     if (over==620) { submit("snapshot"); return; }
     if (over>=600 && over<600+Apps) { launch(App(over-600)); return; }
     if (overlay) {
-        if (over>=200 && over<212) {
+        if (over>=200 && over<200+Apps) {
             int i=over-200;
             if (result(i)>=0 || !i) choose(i);
         } else if (!menu_rect().hit(mx,my)) overlay=None;
@@ -731,7 +738,13 @@ void handle(Input e) {
     unsigned key=e.key;
     if (!key) { pointer(e); return; }
     dirty=true;
+    if (key==wheel_up || key==wheel_down) {
+        if (!overlay && visible && windows[stack[visible-1]].frame.hit(mx,my))
+            workspace_key(stack[visible-1],key);
+        return;
+    }
     if (key&serial_mask) {
+        native_shell();
         if (!visible || stack[visible-1]!=Terminal) launch(Terminal);
         terminal_input(key&127);
     } else if (key>=desk_key && key<desk_key+desks) change_desk(key-desk_key);
@@ -744,6 +757,9 @@ void handle(Input e) {
     else if (key==hud_key) {
         if (visible && stack[visible-1]==Kernel) hide(Kernel);
         else launch(Kernel);
+    } else if (!overlay && visible && key!=snap_left && key!=snap_right &&
+               workspace_key(stack[visible-1],key)) {
+        return;
     } else if (key==27) {
         if (overlay) toggle(overlay);
         else if (visible) hide(stack[visible-1]);
@@ -759,7 +775,7 @@ void handle(Input e) {
     } else if (overlay==Quick) {
         if (key=='\n') launch(Settings);
     } else if (overlay) {
-        int n=overlay==Drawer ? 12 : 6;
+        int n=overlay==Drawer ? Apps : 6;
         if (key=='\n') { choose(selection); return; }
         if (key==up_key || key==down_key || key==left_key || key==right_key || key=='\t') {
             int delta=key==up_key||key==down_key ? (overlay==Drawer?4:1) : 1;
@@ -776,12 +792,13 @@ void handle(Input e) {
         if (visible) arrange(windows[stack[visible-1]],key==snap_left?-1:1);
     } else if (key=='\t') {
         bool back=visible && stack[visible-1]==Travel;
+        if (back) native_shell();
         launch(back?Terminal:Travel);
         sys::print(back?"[workspace] terminal\n":"[workspace] runtime\n");
     } else {
         if (!visible) launch(Terminal);
         auto app=stack[visible-1];
-        if (app==Terminal) terminal_input(key);
+        if (app==Terminal && !workspace_key(app,key)) terminal_input(key);
         else if (app<Terminal) utility_key(app,key);
     }
 }
@@ -929,12 +946,17 @@ void launch(App app) {
         auto area=work_area();
         int ww=min(catalog[app].w,area.w), hh=min(catalog[app].h,area.h);
         int shift=visible ? (visible%2?1:-1)*(52+visible*20) : 0;
+        if (app==Terminal && workspace_attached()) {
+            ww=min(832,area.w);
+            hh=min(538,area.h);
+        }
         w.frame={clamp((width-ww)/2+shift,6,width-ww-6),
                  clamp(area.y+(area.h-hh)/2+shift/3,area.y,area.bottom()-hh),ww,hh};
         w.owner=current;
         w.open=true;
     }
     dissolve(overlay?screen():w.frame);
+    refresh_workspace(app);
     remember(app);
     stack[visible++]=app;
     overlay=None;
@@ -976,6 +998,7 @@ void desktop() {
         sync_appearance();
         service_notes();
         read_output();
+        poll_workspace(visible?stack[visible-1]:Apps);
         Input event;
         bool motion=false;
         while (sys::bus().events.pop(event)) {

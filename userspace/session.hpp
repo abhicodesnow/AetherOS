@@ -5,7 +5,7 @@
 namespace sys {
 inline Session& bus() { return *reinterpret_cast<Session*>(session_va); }
 inline bool connect() {
-    for (Word i = 0; i < shared_pages; ++i)
+    for (Word i = 0; i < session_pages; ++i)
         if (call(Call::map, session, session_va + i * 4096, write, i)) return false;
     return true;
 }

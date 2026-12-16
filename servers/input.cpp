@@ -15,24 +15,43 @@ int response() {
     }
     return -1;
 }
+bool mouse_command(unsigned byte) {
+    return send(0x64,0xd4) && send(0x60,byte) && response()==0xfa;
+}
+unsigned mouse_bytes=3;
 void setup() {
     for (unsigned i = 0; i < 32 && (read_port(0x64) & 1); ++i) read_port(0x60);
     if (!send(0x64, 0xa8) || !send(0x64, 0x20)) return;
     int cfg = response();
     if (cfg < 0 || !send(0x64, 0x60) || !send(0x60, (cfg & ~0x33) | 0x43)) return;
     if (send(0x60, 0xf4)) response();
-    if (send(0x64, 0xd4) && send(0x60, 0xf4)) response();
+    // Negotiate IntelliMouse packets. Ordinary devices keep three-byte motion.
+    mouse_command(0xf5);
+    constexpr unsigned rates[]={200,100,80};
+    for (auto rate : rates)
+        if (!mouse_command(0xf3) || !mouse_command(rate)) break;
+    if (mouse_command(0xf2)) {
+        int id=response();
+        if (id==3 || id==4) mouse_bytes=4;
+    }
+    mouse_command(0xf4);
 }
 unsigned translate(unsigned raw) {
-    static bool extended, shift, super, alt, cycling;
+    static bool extended, shift, super, alt, cycling, ctrl;
     constexpr char plain[] = "\0\0331234567890-=\b\tqwertyuiop[]\n\0asdfghjkl;'\x60\0\\zxcvbnm,./\0*\0 ";
     constexpr char upper[] = "\0\033!@#$%^&*()_+\b\tQWERTYUIOP{}\n\0ASDFGHJKL:\"~\0|ZXCVBNM<>?\0*\0 ";
     if (raw == 0xe0) { extended = true; return 0; }
     bool down = !(raw & 128);
     auto key = raw & 127;
+    if (key == 29) { ctrl=down; extended=false; return 0; }
     if (extended) {
         extended = false;
         if (key == 91 || key == 92) super = down;
+        if (down && key == 71) return home_key;
+        if (down && key == 79) return end_key;
+        if (down && key == 83) return delete_key;
+        if (down && key == 73) return page_up;
+        if (down && key == 81) return page_down;
         if (down && key == 72) return up_key;
         if (down && key == 75) return super ? snap_left : left_key;
         if (down && key == 77) return super ? snap_right : right_key;
@@ -52,6 +71,7 @@ unsigned translate(unsigned raw) {
     if (key == 88) return hud_key;
     if (key == 57 && super) return launcher_key;
     if (key >= sizeof(plain) - 1) return 0;
+    if (ctrl && plain[key]>='a' && plain[key]<='z') return ctrl_key(plain[key]);
     return shift ? upper[key] : plain[key];
 }
 }
@@ -59,7 +79,8 @@ unsigned translate(unsigned raw) {
 void input_server() {
     if (!sys::connect()) sys::exit();
     setup();
-    unsigned packet[3]{}, part = 0;
+    sys::print(mouse_bytes==4?"[input] scroll wheel enabled\n":"[input] standard mouse\n");
+    unsigned packet[4]{}, part = 0;
     for (;;) {
         for (unsigned i = 0; i < 64; ++i) {
             auto status = read_port(0x64);
@@ -68,12 +89,16 @@ void input_server() {
             if (status & 32) {
                 if (!part && !(value & 8)) continue;
                 packet[part++] = value;
-                if (part != 3) continue;
+                if (part != mouse_bytes) continue;
                 part = 0;
                 if (packet[0] & 0xc0) continue;
                 int dx = int(packet[1]) - ((packet[0] & 16) ? 256 : 0);
                 int dy = int(packet[2]) - ((packet[0] & 32) ? 256 : 0);
                 sys::bus().events.push({int16_t(dx), int16_t(-dy), 0, uint8_t(packet[0] & 7)});
+                if (mouse_bytes==4 && (packet[3]&15)) {
+                    auto scroll=(packet[3]&8)?wheel_up:wheel_down;
+                    sys::bus().events.push({0,0,uint16_t(scroll),0});
+                }
             } else if (auto key = translate(value)) {
                 sys::bus().events.push({0, 0, uint16_t(key), 0});
             }

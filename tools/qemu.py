@@ -15,6 +15,9 @@ BUILD = ROOT / "build"
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--desktop", action="store_true")
+    parser.add_argument("--workspace", action=argparse.BooleanOptionalAction, default=None,
+                        help="attach the Linux workspace (default for graphical boots)")
+    parser.add_argument("--workspace-disk", type=Path)
     parser.add_argument("--iso-only", action="store_true")
     parser.add_argument("--disposable", action="store_true")
     parser.add_argument("--disk", type=Path, help="use a separate persistent guest image")
@@ -40,13 +43,7 @@ def main():
             cmd += ["-drive", f"if=none,id=dvd,format=raw,readonly=on,file={args.image}",
                     "-device", "virtio-scsi-pci,id=hba",
                     "-device", "scsi-cd,drive=dvd,bootindex=1"]
-        if not args.test and not args.iso_only:
-            path = Path(temp) / "intent.sock"
-            cmd += ["-device", "virtio-serial-pci,disable-modern=on,max_ports=1",
-                    "-chardev", f"socket,path={path},server=on,wait=off,id=bridge",
-                    "-device", "virtconsole,chardev=bridge"]
-            threading.Thread(target=intent.serve, args=(path, os.getenv("AETHER_MODEL")),
-                             daemon=True).start()
+        workspace = None
         if not args.iso_only and (not args.test or "storage" in args.image.name):
             disk = args.disk or ROOT / "state" / "aether.img"
             if args.test or args.disposable:
@@ -67,12 +64,27 @@ def main():
             cmd += ["-S", "-gdb", "tcp:127.0.0.1:1234"]
         if args.test:
             cmd += ["-device", "isa-debug-exit,iobase=0xf4,iosize=0x04"]
+        if not args.test and not args.iso_only:
+            enabled = args.desktop if args.workspace is None else args.workspace
+            if enabled:
+                from workspace import Workspace
+                target = args.workspace_disk or ROOT / "state" / "workspace.ext4"
+                workspace = Workspace(Path(temp), Path(temp) / "temporary.ext4" if args.disposable else target)
+            path = Path(temp) / "intent.sock"
+            cmd += ["-device", "virtio-serial-pci,disable-modern=on,max_ports=1",
+                    "-chardev", f"socket,path={path},server=on,wait=off,id=bridge",
+                    "-device", "virtconsole,chardev=bridge"]
+            threading.Thread(target=intent.serve, args=(path, os.getenv("AETHER_MODEL"), workspace),
+                             daemon=True).start()
         try:
             return subprocess.run(cmd, timeout=120 if args.test else None).returncode
         except subprocess.TimeoutExpired:
             raise SystemExit("Timed out waiting for guest exit")
         except KeyboardInterrupt:
             return 0
+        finally:
+            if workspace:
+                workspace.stop()
 
 
 if __name__ == "__main__":

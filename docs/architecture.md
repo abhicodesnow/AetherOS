@@ -46,7 +46,7 @@ The application counter is stored in the WASM instance’s private linear memory
 
 ## Desktop and application state
 
-The [window manager](../servers/compositor/desktop.cpp) keeps a back-to-front list of visible windows and a saved frame for each maximized or snapped app. The top window owns keyboard focus. Pointer input walks the stack in reverse order. Serial console input always selects Terminal. The twelve built-in app interfaces run inside the Ring 3 compositor. They share its address space and have one instance each. The kernel, service processes and WebAssembly runtime retain their existing isolation boundaries.
+The [window manager](../servers/compositor/desktop.cpp) keeps a back-to-front list of visible windows and a saved frame for each maximized or snapped app. The top window owns keyboard focus. Pointer input walks the stack in reverse order. Serial console input always selects Terminal. The fourteen built-in app interfaces run inside the Ring 3 compositor. They share its address space and have one instance each. The kernel, service processes and WebAssembly runtime retain their existing isolation boundaries.
 
 The [utility apps](../servers/compositor/apps.cpp) keep local session state. Notes transfers a bounded buffer through a mailbox to the runtime, which already owns the filesystem client endpoint. Notebook requests use the fixed path `/disk/NOTES.TXT`. A second mailbox transfers a versioned eight-byte record for `/disk/DESKTOP.CFG`. The runtime checks the signature and value ranges before loading a record and leaves unrecognized records alone. A release store publishes the pending operation and an acquire load transfers ownership to the reader. This leaves the compositor free to draw while the disk operation runs.
 
@@ -57,3 +57,7 @@ The [system windows](../servers/compositor/system_apps.cpp) read the metrics sys
 ## Trust boundary
 
 The supported demo machine is x86-64 QEMU q35. The kernel, bootloader and firmware are trusted. Kernel isolation is exercised by the integration tests. DMA-capable drivers are trusted to construct valid descriptors because this build has no IOMMU. Desktop services share a session region and trust one another to respect its ring ownership. The injected import available to interpreted code is narrower than the native runtime's authority.
+
+## Linux workspace
+
+The [workspace guide](workspace.md) covers the separate Linux VM used by Bash, Files and Browser. The native ISO and offline tests remain independent of Linux. The optional [workspace test](../tests/workspace_session.py) installs packages, edits a file with Nano, exercises a Bash pipeline, checks stored data after shutdown and compares rendered pixels before and after a JavaScript click.

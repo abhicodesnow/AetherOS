@@ -37,6 +37,11 @@ struct Appearance {
 };
 static_assert(sizeof(Appearance)==8);
 enum class ConfigState : uint32_t { startup, ready, pending, complete, unavailable, error };
+constexpr unsigned home_key=276, end_key=277, delete_key=278, page_up=279, page_down=280;
+constexpr unsigned wheel_up=281, wheel_down=282, control=512;
+constexpr unsigned ctrl_key(char letter) { return control+letter-'a'+1; }
+struct WorkspacePacket { uint32_t size; char data[16384]; };
+struct WorkspaceCommand { char text[512]; };
 struct Session {
     uint32_t config_state;
     ConfigState read_config_state() const {
@@ -57,6 +62,8 @@ struct Session {
     uint32_t revision, checkpoint_id, rewinds, running, saves;
     uint64_t snapshot_time[4];
     uint32_t benchmark;
+    Ring<WorkspaceCommand, 64> requests;
+    Ring<WorkspacePacket, 8> incoming;
 };
-static_assert(sizeof(Session) <= shared_pages * 4096);
+constexpr unsigned session_pages = (sizeof(Session)+4095)/4096;
 }

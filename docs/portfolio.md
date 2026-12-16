@@ -14,8 +14,10 @@ The [benchmark notebook](benchmarks/README.md) ties the numbers to a specific re
 | --- | --- | --- |
 | 0–20 s | Open Apps, write a note and use Calculator on desk 02 | The guest handles keyboard and pointer input. Notes saves through the guest filesystem. |
 | 20–42 s | Open Kernel, Processes, IPC Flow and Drivers | The compositor samples live kernel counters. Each driver has its own address space. |
-| 42–60 s | Filter processes in Terminal, run `fault disk`, then `run` | A successful read proves the replacement driver can do work. |
+| 42–60 s | Filter processes in AetherShell, run `fault disk`, then `run` | A successful read proves the replacement driver can do work. |
 | 60–90 s | Confirm a snapshot, increment, open Time Travel and restore a checkpoint | The runtime repaints the Julia set from the restored counter. A crash restores the earlier snapshot. |
 | 90–120 s | Search for memory, confirm an intent, then change the wallpaper | Shell history stays live through rollback. Settings changes the running desktop. |
+
+For a live [workspace demo](workspace.md), create a text file in Files, read it in Bash, then open Browser. Explain how the Linux companion provides the filesystem and browser engine while the AetherOS compositor owns the windows and input.
 
 For the optional model demonstration, start with `AETHER_MODEL=llama3.1:latest make desktop` and enter `intent how much RAM is available right now?`. This requires a running local Ollama instance with the named model. AetherShell checks the returned plan before displaying the confirmation prompt.
